@@ -104,4 +104,4 @@ Flash can group actions in a short [native DSH Computer Use program](https://api
 
 [Show us where it got stuck](https://github.com/kingcharleslzy-ai/deepfall/issues/new). A useful report includes the exact instruction, app and version, starting screen, expected result and where the task actually stopped. Remove private content from screenshots.
 
-Deepfall is independent of DeepSeek and OpenAI. Thanks to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) for the plugin and Computer Use infrastructure, and [Freefall](https://github.com/walidboulanouar/freefall) for ideas on shortcuts and repeated-action feedback. The [DSH](LICENSE.DSH) and [Freefall](LICENSE.Freefall) notices apply to their respective upstream materials.
+Deepfall is independent of DeepSeek and OpenAI. Thanks to [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) for the plugin and Computer Use infrastructure, and [Freefall](https://github.com/walidboulanouar/freefall) for ideas on shortcuts and repeated-action feedback. The [DSH](third-party/LICENSE.DSH) and [Freefall](third-party/LICENSE.Freefall) notices apply to their respective upstream materials.

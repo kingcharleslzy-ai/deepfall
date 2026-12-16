@@ -104,4 +104,4 @@ Flash 可以在一段 [DSH 原生电脑操作程序](https://api-docs.deepseek.c
 
 欢迎[告诉我们哪一步卡住了](https://github.com/kingcharleslzy-ai/deepfall/issues/new)。最有帮助的是一条能重试的指令、应用名称与版本、起始页面、预期结果和实际停留的位置。发截图前请遮住私人内容。
 
-Deepfall 由社区独立维护，与 DeepSeek 和 OpenAI 无官方隶属关系。感谢 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供插件框架与电脑操作能力，以及 [Freefall](https://github.com/walidboulanouar/freefall) 在快捷操作和重复动作反馈方面的启发。保留的上游许可分别见 [DSH](LICENSE.DSH) 和 [Freefall](LICENSE.Freefall)，仅适用于各自的上游内容。
+Deepfall 由社区独立维护，与 DeepSeek 和 OpenAI 无官方隶属关系。感谢 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供插件框架与电脑操作能力，以及 [Freefall](https://github.com/walidboulanouar/freefall) 在快捷操作和重复动作反馈方面的启发。保留的上游许可分别见 [DSH](third-party/LICENSE.DSH) 和 [Freefall](third-party/LICENSE.Freefall)，仅适用于各自的上游内容。

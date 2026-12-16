@@ -21,8 +21,8 @@
     "lib",
     "src",
     "cordis.patch.yml",
-    "LICENSE.Freefall",
-    "LICENSE.DSH",
+    "third-party/LICENSE.Freefall",
+    "third-party/LICENSE.DSH",
     "native"
   ],
   "dsh": {
