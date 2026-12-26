@@ -9,6 +9,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { defineDomain } from '@deepseek-ai/dsh-storage-domain'
 import * as z from 'zod/mini'
 import type { ZodType } from 'zod'
+import { tr } from './lang.ts'
 import { win } from './win.ts'
 
 export const thinkingLevels = ['off', 'low', 'medium', 'high'] as const
@@ -98,17 +99,17 @@ export function faultOf({ message, code, status, providerRetryAfterMs }: LlmFail
   if (/^(?:Connection error|fetch failed|Request timed out\.: Connect Timeout)|^DeepSeek Messages (?:transport failed|stream idle timeout)$/.test(message)) return { fault: 'away' }
   return code === 'TRANSPORT' || code === 'TIMEOUT' ? { fault: 'quiet' } : {}
 }
-const lasting = (ms: number) => ms <= 90_000 ? `${Math.ceil(ms / 1000)} 秒` : ms <= 90 * 60_000 ? `${Math.ceil(ms / 60_000)} 分钟` : `${Math.ceil(ms / 3_600_000)} 小时`
-export const complaint = ({ company, pay }: Vendor, { fault, wait }: { fault: Fault, wait?: number }) => ({
-  key: `${company} 不认这把 Key，看看是不是没复制全，或者已经删掉了。`,
-  region: `${company} 说你现在的网络所在地区用不了，换个网络再试。`,
-  quota: `${company} 那边的余额或额度不够了，去 ${pay}看看。`,
-  rate: wait && wait > longest ? `${company} 限速了，要等 ${lasting(wait)}才能接着用。` : `${company} 嫌请求太密了，过一两分钟再来。`,
-  size: `这一步带的内容太大，${company} 没收。换个小点的窗口，或者开个新对话再试。`,
-  denied: `被 ${company} 拒绝了，去它的平台看看这把 Key 的权限。`,
-  away: `连不上 ${company}，检查一下网络再试。`,
-  quiet: `${company} 半天没回应，过会儿再试。`,
-})[fault]
+const lasting = (ms: number) => ms <= 90_000 ? tr('{数} 秒', { 数: Math.ceil(ms / 1000) }) : ms <= 90 * 60_000 ? tr('{数} 分钟', { 数: Math.ceil(ms / 60_000) }) : tr('{数} 小时', { 数: Math.ceil(ms / 3_600_000) })
+export const complaint = ({ company, pay }: Vendor, { fault, wait }: { fault: Fault, wait?: number }) => tr({
+  key: '{公司} 不认这把 Key，看看是不是没复制全，或者已经删掉了。',
+  region: '{公司} 说你现在的网络所在地区用不了，换个网络再试。',
+  quota: '{公司} 那边的余额或额度不够了，去 {平台}看看。',
+  rate: wait && wait > longest ? '{公司} 限速了，要等 {时间}才能接着用。' : '{公司} 嫌请求太密了，过一两分钟再来。',
+  size: '这一步带的内容太大，{公司} 没收。换个小点的窗口，或者开个新对话再试。',
+  denied: '被 {公司} 拒绝了，去它的平台看看这把 Key 的权限。',
+  away: '连不上 {公司}，检查一下网络再试。',
+  quiet: '{公司} 半天没回应，过会儿再试。',
+}[fault], { 公司: company, 平台: tr(pay), 时间: lasting(wait ?? 0) })
 
 // Only inspect routing fields. DSH owns credentials and makes all model calls.
 function field(config: unknown, name: string) {
@@ -124,9 +125,9 @@ const origin = (url: string) => new URL(url).origin
 export function checkRoutes(ctx: Context, selection: Readonly<ModelSelection>) {
   const { provider, model } = selection
   const route = vendorOf(selection)?.routes.find(r => r.provider === provider)
-  if (!route) throw Error('本次任务只用设置里选的官方模型。')
+  if (!route) throw Error(tr('本次任务只用设置里选的官方模型。'))
   const entries = ctx.get('loader')?.entries()
-  if (!entries) throw Error('无法核实 DSH 模型配置。')
+  if (!entries) throw Error(tr('无法核实 DSH 模型配置。'))
   let found = registered.has(provider)
   for (const row of entries) {
     if (row.disabled) continue
@@ -135,17 +136,17 @@ export function checkRoutes(ctx: Context, selection: Readonly<ModelSelection>) {
     if (name === route.plugin) {
       // cordis.patch.yml names it; without one DSH would follow an inherited DEEPSEEK_BASE_URL.
       const url = field(config, 'baseURL')
-      if (!url || origin(url) !== origin(route.url)) throw Error('请选择 DeepSeek 官方服务地址。')
+      if (!url || origin(url) !== origin(route.url)) throw Error(tr('请选择 DeepSeek 官方服务地址。'))
       found = true
     }
     // The panel mounts its own summarizer, which follows the session's model.
     if (!/^@deepseek-ai\/dsh-session-title-.*-llm$/.test(name)) continue
     const target = field(config, 'model'), source = field(config, 'provider')
     if ((target || source) && (target !== model || source !== provider)) {
-      throw Error('标题或摘要另设了其他模型，请改为跟随当前会话。')
+      throw Error(tr('标题或摘要另设了其他模型，请改为跟随当前会话。'))
     }
   }
-  if (!found) throw Error('当前环境没有启用这家的官方模型服务。')
+  if (!found) throw Error(tr('当前环境没有启用这家的官方模型服务。'))
 }
 
 // The last check, on the call DSH is about to send: a route registered here goes to its own official address or nowhere.
@@ -153,7 +154,7 @@ export function guardAddress(ctx: Context) {
   ctx.effect(() => () => registered.clear(), 'deepfall: forget model routes')
   ctx.on('llm-pi-ai/request-headers', (request, _headers, next) => {
     const url = registered.get(request.provider)
-    if (url && (origin(request.baseURL) !== origin(url) || !vendorOf(request))) throw Error('模型地址不是官方的，没有发出请求。')
+    if (url && (origin(request.baseURL) !== origin(url) || !vendorOf(request))) throw Error(tr('模型地址不是官方的，没有发出请求。'))
     return next()
   })
 }
@@ -204,20 +205,20 @@ export async function prepare(ctx: Context, agent: Agent, signal: AbortSignal, v
   const current = agent.model.current()?.provider
   // DSH's own default may already name this vendor's other route.
   const route = vendor.routes.slice(1).find(r => r.provider === current && r.plugin) ?? await connected(ctx, vendor)
-  if (!route) throw Error(unconnected)
+  if (!route) throw Error(tr(unconnected))
   const { provider, url, key } = route, { model, images: { max, bytes } } = vendor
   if (!route.plugin && !registered.has(provider)) {
     const adapter = ctx.get('piAiProviders')
-    if (!adapter) throw Error('当前环境没有启用这家的官方模型服务。')
+    if (!adapter) throw Error(tr('当前环境没有启用这家的官方模型服务。'))
     adapter.register(provider, { ...patience, apiKeyEnv: key, baseURL: url, maxRequestImages: max, maxRequestImageBytes: bytes, requestImageBudgetCount: max })
     registered.set(provider, url)
   }
   const target: ModelSelection = { provider, model }
   checkRoutes(ctx, target)
   const listed = await ctx.llm.listModels(provider)
-  if (!listed.some(m => m.id === model)) throw Error(`没找到 ${vendor.name}，请检查 ${vendor.brand} 的 Key 和网络。`)
+  if (!listed.some(m => m.id === model)) throw Error(tr('没找到 {模型}，请检查 {品牌} 的 Key 和网络。', { 模型: vendor.name, 品牌: vendor.brand }))
   const info = await ctx.llm.resolveModelInfo(provider, model, signal)
-  if (!info.inputModalities?.includes('image')) throw Error(`当前 ${vendor.name} 配置未提供图像输入。`)
+  if (!info.inputModalities?.includes('image')) throw Error(tr('当前 {模型} 配置未提供图像输入。', { 模型: vendor.name }))
   const effort = info.reasoning?.efforts.find(e => e.id === vendor.levels[level(vendor, thinking)])
   if (effort) target.reasoningEffort = effort.id
   await ctx.llm.resolveCallConfig(target, signal)

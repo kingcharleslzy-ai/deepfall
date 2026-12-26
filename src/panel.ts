@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Known } from './blocklist.ts'
 import { expLog } from './exp-log.ts'
+import { tr } from './lang.ts'
 import { win } from './win.ts'
 
 // The plugin's own panel has no .app suffix, so Spotlight and Launchpad never
@@ -128,7 +129,7 @@ export function installPanel(ctx: Context, receive: (message: Message) => Promis
         return
       }
       void receive(msg).catch(error => {
-        if (child === app) send({ type: 'error', text: error instanceof Error ? error.message : '操作未完成。' })
+        if (child === app) send({ type: 'error', text: error instanceof Error ? error.message : tr('操作未完成。') })
       })
     })
     const clean = () => {

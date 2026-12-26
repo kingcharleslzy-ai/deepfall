@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 import { checkRoutes, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, unconnected, using, vendorOf, vendors, type Thinking, type Vendor } from './model.ts'
 import { installPanel, ownBuild } from './panel.ts'
 import { openPanelSession } from './session.ts'
-import { installControl, unsent } from './control.ts'
+import { installControl, Unsent } from './control.ts'
 import { installMemo } from './memo.ts'
 import { findAppsParams, installBlocklist, pickApps, refusal } from './blocklist.ts'
 import { nativeControl, probeFrame } from './frame.ts'
@@ -147,10 +147,10 @@ export function apply(ctx: Context) {
     if (reply === undefined || view.phase !== 'active') {
       panel.send({ type:'status', phase:view.phase, yieldId:view.yieldId, yields:view.yields, target:view.target, next:view.next, detail:notices.get(agent) ?? (reply ? tr('就绪') : view.detail) })
     }
-    if (view.phase === 'blocked' || (view.phase === 'paused' && !view.detail.startsWith('已暂停'))) panel.send({type:'error',text:view.detail})
+    if (view.phase === 'blocked' || view.phase === 'paused' && view.alert) panel.send({type:'error',text:view.detail})
     // The model's bare receipt for a plain operation: the bar says so, no bubble.
     if (kind === 'done') panel.send({ type:'done' })
-    else if (reply) panel.send({ type:kind === 'cheer' ? 'reply' : kind ?? 'reply', text:reply.replace(/^本机操作 · /, ''), ...kind === 'cheer' && { cheer:true } })
+    else if (reply) panel.send({ type:kind === 'cheer' ? 'reply' : kind ?? 'reply', text:reply, ...kind === 'cheer' && { cheer:true } })
     if (mark) panel.send({ type:'mark', ...mark, n:asked })
   }, { write: (as, path) => panel.clip(as, path), restore: () => panel.clipRestore() },
   (agent, trace) => { if (session?.agent === agent) panel.send({ type:'trace', ...trace }) }, () => memo.text())
@@ -231,7 +231,7 @@ export function apply(ctx: Context) {
     if (permission === 'next') permission = state.accessibility ? 'screenRecording' : 'accessibility'
     const result = (permission === 'accessibility' || permission === 'screenRecording') && !state[permission]
       ? await cua.requestPermission(permission, lang() === 'en' ? 'en' : 'zh-CN') : state
-    if (result.platform !== 'darwin') throw Error('当前版本只支持 Mac。')
+    if (result.platform !== 'darwin') throw Error(tr('当前版本只支持 Mac。'))
     return { enabled: true as const, accessibility: result.accessibility, screenRecording: result.screenRecording }
   }
 
@@ -257,10 +257,10 @@ export function apply(ctx: Context) {
     // Never another vendor than the session's, even one of the table: the screenshots are only for the one the user picked.
     try { checkRoutes(ctx, modelSelection); if (vendorOf(modelSelection) !== vendor) throw Error() }
     catch {
-      const text = '模型设置被改了，我先停下。改回设置里选的模型和标题、摘要设置再叫我。'
+      const text = tr('模型设置被改了，我先停下。改回设置里选的模型和标题、摘要设置再叫我。')
       notices.set(agent, text)
       if (session?.agent === agent) panel.send({ type:'error', text })
-      void controller.command(agent, 'pause').catch(() => notices.set(agent, '还没确认停稳，你看下当前窗口。'))
+      void controller.command(agent, 'pause').catch(() => notices.set(agent, tr('还没确认停稳，你看下当前窗口。')))
       return { kind: 'reject' }
     }
     return next()
@@ -270,21 +270,21 @@ export function apply(ctx: Context) {
     let { action, text } = request
     if ((action === 'redirect' || action === 'submit') && stopping(text)) action = 'stop'
     if (action === 'start') {
-      if (enabled(agent) || starting.has(agent)) throw Error('这边已经开着了，不用再开一次。')
-      if (ctx.agents.turnBoundaryOf(agent.session).lastTurn !== 0) throw Error('换一个新的空白会话再开吧。')
+      if (enabled(agent) || starting.has(agent)) throw Error(tr('这边已经开着了，不用再开一次。'))
+      if (ctx.agents.turnBoundaryOf(agent.session).lastTurn !== 0) throw Error(tr('换一个新的空白会话再开吧。'))
       const cua = ctx.get('cuaAccess')
-      if (!cua || !ctx.get('cuaPrograms')) throw Error('还没打开「自动电脑操作」，在 DSH 内置插件里开一下我才能动手。')
+      if (!cua || !ctx.get('cuaPrograms')) throw Error(tr('还没打开「自动电脑操作」，在 DSH 内置插件里开一下我才能动手。'))
       starting.add(agent)
       try {
-        if (!vendor) throw Error(unconnected)
+        if (!vendor) throw Error(tr(unconnected))
         // Teaching thinks as little as the model can: off, or its lowest level.
         const picked = request.text === 'teach' ? 'off' : (await settings.get()).thinking
         const [choice, permissions] = await Promise.all([prepare(ctx, agent, signal, vendor, picked), cua.systemStatus()])
         signal.throwIfAborted()
         if (!starting.has(agent) || agent.status !== 'idle' || ctx.agents.turnBoundaryOf(agent.session).lastTurn !== 0)
-          throw Error('会话刚刚变了，换个空白会话重新开一下。')
+          throw Error(tr('会话刚刚变了，换个空白会话重新开一下。'))
         if (permissions.platform === 'darwin') updatePermissions(agent, permissions)
-        else if (permissions.sessionLocked) throw Error('电脑锁屏了，解锁后再叫我。')
+        else if (permissions.sessionLocked) throw Error(tr('电脑锁屏了，解锁后再叫我。'))
         notices.delete(agent)
         const original = agent.model.current()
         agent.model.select(choice)
@@ -295,7 +295,7 @@ export function apply(ctx: Context) {
       starting.delete(agent)
       if (action === 'resume' || action === 'redirect' || action === 'submit') {
         const current = agent.model.current()
-        if (!current) throw Error('请先选好模型。')
+        if (!current) throw Error(tr('请先选好模型。'))
         checkRoutes(ctx, current)
       }
       await controller.command(agent, action, text, request.at, request.only)
@@ -306,7 +306,7 @@ export function apply(ctx: Context) {
     if (status.phase === 'off') return status
     const permission = missing.get(agent)
     return {...status, detail: [status.detail, note].filter(Boolean).join(' '),
-      permission: permission === 'accessibility' ? '辅助功能' : permission ? '屏幕录制' : ''}
+      permission: permission === 'accessibility' ? tr('辅助功能') : permission ? tr('屏幕录制') : ''}
   }
 
   const call = (agent: Agent, action: Action, text?: string, at?: number, signal = new AbortController().signal) =>
@@ -359,12 +359,12 @@ export function apply(ctx: Context) {
   // Another model or thinking level: the open session is really closed first, then the choice is kept, then told. One that will
   // not settle keeps everything as it was. Whatever arrives meanwhile waits here, for the new session.
   let changing: Promise<boolean> | undefined, changes = 0
-  async function change(next: Parameters<typeof settings.set>[0], what: string) {
+  async function change(next: Parameters<typeof settings.set>[0], kept: string) {
     changes++
     await end().catch(() => undefined)
     const closed = !session
     if (closed) await settings.set(next)
-    else panel.send({ type:'error', text:`手上这件还没停稳，${what}没换。看下窗口，再点一次停止，停稳了再换。` })
+    else panel.send({ type:'error', text:tr(kept) })
     await pushState()
     return closed
   }
@@ -416,7 +416,7 @@ export function apply(ctx: Context) {
       listening?.abort()
       if (action === 'voiceCancel') return
       const run = listening = new AbortController()
-      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await listener() ?? await inUse().then(v => v ? `${v.brand} 不带语音识别，先打字吧。` : unconnected))
+      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : tr(unconnected)))
       if (run.signal.aborted) return
       listening = undefined
       // Only the still-listening panel can accept and submit a final result.
@@ -428,7 +428,7 @@ export function apply(ctx: Context) {
       // into this profile's patch: applied at once, kept across restarts, and
       // never copied into Deepfall's storage. Off is the static pointer.
       const editor = ctx.get('configEditor'), entry = ctx.get('cuaInputPreference')?.entry
-      if (!editor || !entry) throw Error('当前宿主不支持切换光标动画。')
+      if (!editor || !entry) throw Error(tr('当前宿主不支持切换光标动画。'))
       await editor.edit(entry, current => ({ ...current, blockAnimations: action === 'animations-off' }))
       return
     }
@@ -447,7 +447,7 @@ export function apply(ctx: Context) {
     }
     if (action === 'memo') {
       const raw: unknown = (() => { try { return JSON.parse(text ?? '') } catch {} })()
-      const saved = Array.isArray(raw) ? await memo.save(raw).catch(() => ({ ok: false as const, reason: '没存上，再试一次。' })) : { ok: false as const, reason: '没看懂要存的内容。' }
+      const saved = Array.isArray(raw) ? await memo.save(raw).catch(() => ({ ok: false as const, reason: tr('没存上，再试一次。') })) : { ok: false as const, reason: tr('没看懂要存的内容。') }
       if (saved.ok) memoDirty = true
       panel.send(saved.ok ? { type:'memoSaved', id, items:saved.items, chars:saved.chars } : { type:'memoError', id, text:saved.reason })
       return
@@ -471,7 +471,8 @@ export function apply(ctx: Context) {
       if (action === 'thinking' ? !isThinking(text) : !vendors.some(v => v.id === text)) return
       // What is being heard was said to the vendor before.
       if (action === 'model') listening?.abort()
-      const taken = action === 'thinking' ? change({ thinking: text as Thinking }, '思考等级') : change({ vendor: text }, '模型')
+      const taken = action === 'thinking' ? change({ thinking: text as Thinking }, '手上这件还没停稳，思考等级没换。看下窗口，再点一次停止，停稳了再换。')
+        : change({ vendor: text }, '手上这件还没停稳，模型没换。看下窗口，再点一次停止，停稳了再换。')
       changing = taken.catch(() => false).finally(() => { changing = undefined })
       await taken
       return
@@ -503,14 +504,14 @@ export function apply(ctx: Context) {
     if (action === 'permissions') {
       const state = await setup(text === 'accessibility' || text === 'screenRecording' ? text : 'next', new AbortController().signal)
       if (state.enabled && session) updatePermissions(session.agent, state)
-      const lacking = !state.enabled ? '电脑操作组件' : !state.accessibility ? '辅助功能' : !state.screenRecording ? '屏幕录制' : ''
+      const lacking = !state.enabled ? '电脑操作组件' : !state.accessibility ? tr('辅助功能') : !state.screenRecording ? tr('屏幕录制') : ''
       const configured = await using(ctx)
       // The onboarding card is open and checks each second by itself: a plain word in its terms, no orange error.
       const guided = watching !== undefined
-      const access = !state.enabled ? '电脑操作组件还没准备好，稍等一下再试。' : lacking
-        ? guided ? '照引导页上说的在系统设置里打开，打开后引导页会自动变绿。' : '还差「' + lacking + '」：去系统设置的隐私与安全性里给 DSH Computer Use 打开，再点一次检查。'
-        : '辅助功能和屏幕录制都开好了，想用语音再给麦克风开个权限。'
-      const account = configured ? '' : '\n' + unconnected
+      const access = !state.enabled ? tr('电脑操作组件还没准备好，稍等一下再试。') : lacking
+        ? guided ? tr('照引导页上说的在系统设置里打开，打开后引导页会自动变绿。') : tr('还差「{权限}」：去系统设置的隐私与安全性里给 DSH Computer Use 打开，再点一次检查。', { 权限: lacking })
+        : tr('辅助功能和屏幕录制都开好了，想用语音再给麦克风开个权限。')
+      const account = configured ? '' : '\n' + tr(unconnected)
       panel.send({ type:(lacking || !configured) && !guided ? 'error' : 'reply', text:access + account })
       return
     }
@@ -535,7 +536,7 @@ export function apply(ctx: Context) {
       if (opening) await opening.catch(() => undefined)
       if (revision !== epoch) return late()
       const other = !!session && teach !== (mode === 'teach'), view = session && controller.status(session.agent)
-      if (other && !(view?.phase === 'ready' || view?.phase === 'paused' && !view.yieldId)) return panel.send({ type:'error', text:'上一件还没停稳，这句没发出去。等它停下再发。' })
+      if (other && !(view?.phase === 'ready' || view?.phase === 'paused' && !view.yieldId)) return panel.send({ type:'error', text:tr('上一件还没停稳，这句没发出去。等它停下再发。') })
       if (stale() || other) {
         lastDoneAt = 0
         await end(revision)
@@ -548,14 +549,14 @@ export function apply(ctx: Context) {
     if (!opening && !session) {
       const model = (await inUse())?.name ?? tr('模型')
       if (revision !== epoch) return late()
-      panel.send({type:'status',phase:'active',detail:tr('连接 {model}…', { model }),next:true,connecting:true})
+      panel.send({type:'status',phase:'active',detail:tr('连接 {模型}…', { 模型: model }),next:true,connecting:true})
     }
     const agent = await activeAgent(mode === 'teach')
     if (revision !== epoch) return late()
     if (agent !== session?.agent) return stop && !session ? stopped() : undefined
-    if (action === 'submit' && !stop && teach !== (mode === 'teach')) throw Error('会话模式已变，这句没发出去。')
+    if (action === 'submit' && !stop && teach !== (mode === 'teach')) throw Error(tr('会话模式已变，这句没发出去。'))
     const state = await command(agent, { action: action as Action, text, at, only: only === true && action === 'submit' && !stop }, new AbortController().signal)
-      .catch(e => { if (e instanceof Error && e.message === unsent) return; throw e })
+      .catch(e => { if (e instanceof Unsent) return; throw e })
     if (revision !== epoch) return
     if (agent !== session?.agent) return stop && !session ? stopped() : undefined
     if (!state) return panel.send({ type:'unsent', text })

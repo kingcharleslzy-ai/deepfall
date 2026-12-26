@@ -10,6 +10,7 @@ import { SpeechTranscriptionError } from '@deepseek-ai/dsh-experimental-speech-t
 import { validateWave } from '@deepseek-ai/dsh-experimental-speech-to-text/wave'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { tr } from './lang.ts'
 import { complaint, faultOf, type Fault, type Vendor, vendors } from './model.ts'
 import { voiceDir, win } from './win.ts'
 
@@ -48,7 +49,7 @@ const recognizer = ({ id, voice }: Vendor) => voice.path ? brandString<SpeechPro
 const codes: Record<Exclude<Fault, 'size'>, SpeechFailureCode> = { key: 'api-key-invalid', region: 'service-unavailable', quota: 'quota-exceeded', rate: 'rate-limited', denied: 'api-key-invalid', away: 'service-unavailable', quiet: 'timeout' }
 async function ask(ctx: Context, vendor: Vendor, audio: Uint8Array, signal: AbortSignal) {
   const { voice: { model, path }, routes: [route] } = vendor, started = performance.now()
-  const fail = (code: SpeechFailureCode, text = failures[code]!) => new SpeechTranscriptionError(code, text)
+  const fail = (code: SpeechFailureCode, text = tr(failures[code]!)) => new SpeechTranscriptionError(code, text)
   let audioSeconds: number
   try { audioSeconds = validateWave(audio, 120) } catch { throw fail('invalid-audio') }
   const key = (await ctx.get('credentials')?.resolve(brandString<CredentialRef>(route!.key!)))?.value
@@ -87,16 +88,16 @@ async function ask(ctx: Context, vendor: Vendor, audio: Uint8Array, signal: Abor
 export async function hear(speech: Context['speechToText'] | undefined, path: string, signal: AbortSignal, by: Vendor | string = vendors[0]!)
   : Promise<{ text: string } | { error: string }> {
   if (!recording.test(basename(path)) || !(await temporary()).includes(await realpath(dirname(path)).catch(() => ''))) {
-    return { error: '录音文件无效，请再说一次。' }
+    return { error: tr('录音文件无效，请再说一次。') }
   }
   let audio: Uint8Array
   try {
     const info = await lstat(path)
-    if (!info.isFile() || info.size > 8 << 20) return { error: '录音太长或格式不对（最长 120 秒），请再说一次。' }
+    if (!info.isFile() || info.size > 8 << 20) return { error: tr('录音太长或格式不对（最长 120 秒），请再说一次。') }
     audio = await readFile(path)
-  } catch { return { error: '录音文件无效，请再说一次。' } }
+  } catch { return { error: tr('录音文件无效，请再说一次。') } }
   finally { await unlink(path).catch(() => {}) }
-  if (!speech) return { error: '语音识别没有启用。' }
+  if (!speech) return { error: tr('语音识别没有启用。') }
   if (typeof by === 'string') return { error: by }
   const providerId = recognizer(by)
   try {
@@ -106,6 +107,6 @@ export async function hear(speech: Context['speechToText'] | undefined, path: st
     return { text: text.trim() }
   } catch (error) {
     const { code, message } = (error as Error)?.name === 'SpeechTranscriptionError' ? error as SpeechTranscriptionError : { code: '', message: '' }
-    return { error: providerId && message || failures[code] || '语音识别没有完成，请再说一次。' }
+    return { error: providerId && message || tr(failures[code] ?? '语音识别没有完成，请再说一次。') }
   }
 }
