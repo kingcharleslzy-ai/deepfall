@@ -117,12 +117,16 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     }
     // The host closes its session first and answers `restart`; writing the login
     // item then restarts it with the chosen account, and the new panel reopens here.
-    func restart(_ pane: Pane? = .account, saying: String = tr("正在重启后台…")) {
+    func restart(_ pane: Pane? = .account, saying: String = tr("正在重启后台…"), by action: String = "restart") {
         busy = saying
+        leaving = action == "leave"
         if let pane { UserDefaults.standard.set(pane.rawValue, forKey: "settings.reopen") }
-        app.emit("restart")
+        app.emit(action)
     }
+    // Set while the host gives the trial up; the next launch says who answers from then on.
+    private var leaving = false
     func relaunch() {
+        if leaving { UserDefaults.standard.set(true, forKey: "trial.left") }
         setup.activate { [weak self] ok in
             self?.setup.keepAccount = false
             guard !ok else { return }
@@ -368,12 +372,16 @@ struct SettingsView: View {
                 }.pickerStyle(.segmented)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) { dot(setup.using == v.id); Text(standing(v)) }
+                    if v.id == "trial", let left = setup.remaining { Text(left) }
                     caption(v.about)
                     if let voice = spoken(v) { caption(voice) }
                 }
                 if v.id == "deepseek" { origin }
             } footer: { caption(tr("连上的几家点一下就换，会开启新对话。")) }
         } else { Section { origin } }
+        if v.id == "trial" { trial(v) } else { own(v, key) }
+    }
+    @ViewBuilder func own(_ v: Setup.Vendor, _ key: Setup.Key) -> some View {
         Section {
             if v.maker == "kimi" { KimiSide(setup: setup) }
             HStack {
@@ -404,6 +412,24 @@ struct SettingsView: View {
             }
         }
     }
+    // An invite code in place of a key, a first one or another; the pass it brings takes over at once, with the restart it needs.
+    @ViewBuilder func trial(_ v: Setup.Vendor) -> some View {
+        let given = setup.saved.contains(v.id)
+        Section {
+            HStack { KeyField(setup: setup, vendor: v, prompt: tr("邀请码"), button: given ? tr("保存") : tr("开始试用")) { restart(v) } }.disabled(!model.busy.isEmpty)
+            KeyLine(key: setup.checks[v.id] ?? .none, company: "", saved: "")
+            VendorLinks(vendor: v)
+        } header: { Text(given ? tr("换一个新码") : tr("邀请码")) } footer: { caption(model.busy.isEmpty ? tr("领到后会自动重启后台，当前对话会结束。") : model.busy) }
+        if given {
+            Section {
+                Button(tr("退出试用")) {
+                    guard setup.drop(v) else { return }
+                    setup.keepAccount = true
+                    model.restart(saying: tr("正在退出试用…"), by: "leave")
+                }.disabled(!model.busy.isEmpty)
+            }
+        }
+    }
     var origin: some View { LabeledContent(tr("当前来源")) { Text(model.source).foregroundStyle(whaleBlue) } }
     // Another company's key leaves the login item's DeepSeek account as it is.
     func restart(_ v: Setup.Vendor, saying: String = tr("正在重启后台…")) {
@@ -423,11 +449,12 @@ struct SettingsView: View {
             return tr(setup.saved.contains(v.id) ? used ? "现在用的是{来源一}那把，重启后台就换过去。" : "存的是{来源一}那把，重启后台就换过去。"
                 : used ? "现在用的是{来源一}那把。填好{来源二}的 Key 就换过去。" : "存的是{来源一}那把。填好{来源二}的 Key 就换过去。", ["来源一": other.side, "来源二": v.side])
         }
+        if v.id == "trial", !setup.connected(v.id) { return tr("有邀请码？填上直接用 GPT 6.2 Sol。") }
         return setup.ready(v.maker) ? tr("正在换过去…") : setup.connected(v.maker) ? tr("重启后台就能用") : tr("填好 Key 就能用")
     }
     // Who hears speech, for the company in use only: that is what the host reports.
     func spoken(_ v: Setup.Vendor) -> String? {
-        guard setup.vendor == v.maker, let voice = model.host["voice"] else { return nil }
+        guard setup.vendor == v.maker, v.id != "trial", let voice = model.host["voice"] else { return nil }
         guard let by = Setup.vendors.first(where: { $0.id == voice as? String }) else { return v.maker == "kimi" ? tr("Kimi 不带语音识别，先打字吧") : nil }
         return tr(by.maker == v.maker ? "说话由 {公司} 识别。" : "{模型} 没有语音识别，用的是 {公司} 的。", ["模型": v.name, "公司": by.name])
     }
@@ -643,12 +670,14 @@ struct SettingsView: View {
 // when a window closes, which keeps its views.
 struct KeyField: View {
     let setup: Setup, vendor: Setup.Vendor, prompt: String
+    var button = tr("验证并保存"), done: () -> Void = {}
     @State private var text = ""
     var body: some View {
-        SecureField("", text: $text, prompt: Text(prompt)).labelsHidden()
-            .textFieldStyle(.roundedBorder).onSubmit { setup.verify(text, vendor) }
+        // An invite code is short and typed by hand, so it can be read back.
+        Group { if vendor.id == "trial" { TextField("", text: $text, prompt: Text(prompt)) } else { SecureField("", text: $text, prompt: Text(prompt)) } }.labelsHidden()
+            .textFieldStyle(.roundedBorder).onSubmit { setup.verify(text, vendor, then: done) }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in text = "" }
-        Button(tr("验证并保存")) { setup.verify(text, vendor) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
+        Button(button) { setup.verify(text, vendor, then: done) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
     }
 }
 struct KimiSide: View {
@@ -661,7 +690,7 @@ struct KeyLine: View {
     let key: Setup.Key, company: String, saved: String
     var body: some View {
         switch key {
-        case .checking: Label(tr("正在向 {公司} 免费验证…", ["公司": company]), systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
+        case .checking: Label(company.isEmpty ? tr("正在核对邀请码…") : tr("正在向 {公司} 免费验证…", ["公司": company]), systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
         case .saved: Label(saved, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
         case .rejected(let why): Label(why, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
         case .none: EmptyView()

@@ -1,5 +1,7 @@
 import AppKit
 import AVFoundation
+import CryptoKit
+import IOKit
 
 // Install, account and permission state behind the onboarding cards. The key
 // check, permission polling and hidden main menu follow Freefall (MIT, see
@@ -19,7 +21,9 @@ final class Setup: ObservableObject {
         var side: String { id == "kimi-intl" ? tr("海外") : tr("国内") }
         var item: String { id == "deepseek" ? Setup.service : Setup.service + "." + id }
     }
-    static var vendors: [Vendor] { [
+    // The user's own companies, then the invite trial where there is one.
+    static var vendors: [Vendor] { own + (trial.map { [$0] } ?? []) }
+    static var own: [Vendor] { [
         Vendor(id: "deepseek", name: "DeepSeek", company: "DeepSeek", list: "https://api.deepseek.com/models",
                about: tr("默认用它，花得最少。填 DeepSeek 平台的 Key，或者直接用本机日常 DSH 的登录。"),
                links: [(tr("去 DeepSeek 平台拿 Key"), "https://platform.deepseek.com/api_keys")]),
@@ -34,6 +38,15 @@ final class Setup: ObservableObject {
                about: tr("用 Kimi 会员自带的 Key，算在会员额度里。"), links: [(tr("去 Kimi 会员页拿 Key"), "https://www.kimi.com/code/console")]),
         Vendor(id: "kimi-intl", name: "Kimi", company: "Kimi", list: "https://api.kimi.ai/coding/v1/models",
                about: tr("用 Kimi 会员自带的 Key，算在会员额度里。"), links: [(tr("去 Kimi 会员页拿 Key"), "https://www.kimi.ai/code/console")])] }
+    // The trial's relay, named in official packages alone: without it nothing of the trial shows and a stored pass is not asked for.
+    // Its pass takes the key's place everywhere here, and its `list` trades an invite code for one.
+    static let relay = (Bundle.main.object(forInfoDictionaryKey: "DeepfallTrialURL") as? String).flatMap { $0.hasPrefix("https://") ? $0 : nil }
+    static var trial: Vendor? { relay.map {
+        Vendor(id: "trial", name: tr("试用"), company: "", list: $0 + "/v1/trial/redeem",
+               about: tr("试用时，截图、指令和录音会先经过 Deepfall 的中转服务器，再发给 OpenAI。中转只记用量，不留内容。"), links: [(tr("了解详情"), $0 + "/privacy")])
+    } }
+    // The onboarding offers it outside the regions OpenAI leaves out; the settings always do.
+    static let invites = relay != nil && !["CN", "HK", "MO"].contains(Locale.current.region?.identifier ?? "")
     static let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Deepfall")
     // The plugin in the profile the login item names, else the default one.
     static var plugin: String { (agent["DEEPFALL_HOME"] ?? support.appendingPathComponent("home").path) + "/profiles/deepfall/node_modules/dsh-flash-control" }
@@ -114,9 +127,11 @@ final class Setup: ObservableObject {
     func connected(_ maker: String) -> Bool { maker == "deepseek" && account == "daily" || Setup.vendors.contains { $0.maker == maker && saved.contains($0.id) } }
     // Kimi's other side, when that is the one in use or stored.
     func otherSide(_ v: Vendor) -> Vendor? { Setup.vendors.first { $0.maker == v.maker && $0.id != v.id && (using == $0.id || saved.contains($0.id)) } }
-    // The vendor onboarding goes on with: the one on show, else the one in use, else the first connected.
+    // Onboarding was given a pass: no key to ask for.
+    var trialing: Bool { maker == "trial" && connected("trial") }
+    // The vendor onboarding goes on with: the one on show, else the one in use, else the first of the user's own connected.
     var chosen: Vendor? {
-        ([maker, vendor].compactMap { $0 } + Setup.vendors.map(\.maker)).first(where: connected).flatMap { id in Setup.vendors.first { $0.id == id } }
+        ([maker, vendor].compactMap { $0 } + Setup.own.map(\.maker)).first(where: connected).flatMap { id in Setup.vendors.first { $0.id == id } }
     }
     @Published var account = UserDefaults.standard.string(forKey: "onboarding.account") {
         didSet { UserDefaults.standard.set(account, forKey: "onboarding.account"); moved = true }
@@ -270,23 +285,32 @@ final class Setup: ObservableObject {
     }
 
     // One free list-models request before saving. The key goes in a request header, never in the address,
-    // and reaches `security` on its standard input only.
-    func verify(_ text: String, _ v: Vendor) {
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard value.range(of: "^[A-Za-z0-9_.-]{16,200}$", options: .regularExpression) != nil else {
+    // and reaches `security` on its standard input only. An invite code is traded for its pass instead, which
+    // is then kept as a key is, picked, and `then` says so.
+    func verify(_ text: String, _ v: Vendor, then: @escaping () -> Void = {}) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines), trial = v.id == "trial", like = "^[A-Za-z0-9_.-]{16,200}$"
+        guard trial ? 1...64 ~= value.count : value.range(of: like, options: .regularExpression) != nil else {
+            if trial { checks[v.id] = .rejected(Setup.refusal(v, 403, Data(#"{"error":{"code":"trial_code"}}"#.utf8))!); return }
             checks[v.id] = .rejected(tr("这不像 {公司} 的 Key，请完整复制后再粘贴。", ["公司": v.company])); return
         }
         checks[v.id] = .checking
         let turn = asking[v.id, default: 0] + 1
         asking[v.id] = turn
         var request = URLRequest(url: URL(string: v.list)!, timeoutInterval: 12)
-        request.setValue(v.header == "Authorization" ? "Bearer " + value : value, forHTTPHeaderField: v.header)
-        URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] body, response, _ in
+        if trial {
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["code": value, "device": Setup.device, "offset": TimeZone.current.secondsFromGMT() / 60])
+        } else { request.setValue(v.header == "Authorization" ? "Bearer " + value : value, forHTTPHeaderField: v.header) }
+        let session = URLSession(configuration: .ephemeral, delegate: trial ? Straight() : nil, delegateQueue: nil)
+        session.dataTask(with: request) { [weak self] body, response, _ in
+            let given = trial ? body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] : nil, secret = trial ? given?["pass"] as? String ?? "" : value
             let refused = Setup.refusal(v, (response as? HTTPURLResponse)?.statusCode ?? 0, body)
+                ?? (secret.range(of: like, options: .regularExpression) == nil ? Setup.refusal(v, 0, nil) : nil)
             DispatchQueue.main.async {
                 guard let self, self.asking[v.id] == turn else { return }
                 if let refused { self.checks[v.id] = .rejected(refused); return }
-                guard Setup.run("/usr/bin/security", ["-i"], input: "add-generic-password -U -a Deepfall -s \(v.item) -w \"\(value)\"\n") == 0 else {
+                guard Setup.run("/usr/bin/security", ["-i"], input: "add-generic-password -U -a Deepfall -s \(v.item) -w \"\(secret)\"\n") == 0 else {
                     self.checks[v.id] = .rejected(tr("钥匙串没有保存成功，请再试一次。")); return
                 }
                 self.checks[v.id] = nil
@@ -297,8 +321,48 @@ final class Setup: ObservableObject {
                 for other in Setup.vendors where other.maker == v.maker && other.id != v.id && self.saved.contains(other.id) {
                     self.erase(other)
                 }
+                if trial { self.granted = given; self.pick(v.id); then() }
             }
         }.resume()
+        session.finishTasksAndInvalidate()
+    }
+    // The relay is one address: a redirect is an answer like any other, never followed with the code in hand.
+    private final class Straight: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+    }
+    // Tells this Mac's trial from another's: a digest of the hardware's number, which itself never leaves.
+    static var device: String {
+        let expert = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        defer { IOObjectRelease(expert) }
+        let id = IORegistryEntryCreateCFProperty(expert, kIOPlatformUUIDKey as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
+        return SHA256.hash(data: Data(("deepfall-trial:" + id).utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // What came with the pass, until the host tells what is left: dollars on the code, its end, today's minutes and when they start over.
+    @Published private(set) var granted: [String: Any]?
+    private func count(_ of: [String: Any], _ name: String) -> Double { (of[name] as? NSNumber)?.doubleValue ?? 0 }
+    // The day's time is used up, until the relay's own midnight: nothing new begins.
+    var spent: String? {
+        guard vendor == "trial", let now = host["trial"] as? [String: Any], now["minutes"] != nil, count(now, "minutes") <= 0, Date().timeIntervalSince1970 < count(now, "resets") else { return nil }
+        return tr("今天的试用时间用完了，明天接着来。等不及就在设置里换成自己的 Key。")
+    }
+    private static func day(_ now: [String: Any]) -> String {
+        let said = DateFormatter()
+        (said.locale, said.dateFormat) = (Locale(identifier: Lang.english ? "en_US" : "zh_CN"), Lang.english ? "MMM d" : "M 月 d 日")
+        return ISO8601DateFormatter().date(from: (now["ends"] as? String ?? "").prefix(19) + "Z").map(said.string) ?? ""
+    }
+    var welcomed: String {
+        guard let now = granted else { return tr("好了，直接用吧。") }
+        return tr("好了，直接用吧。每天能用 {数} 小时，到 {日期}。", ["数": Int(count(now, "minutes_limit") / 60), "日期": Setup.day(now)])
+    }
+    // The settings' line under the trial: why it stopped, or what is left.
+    var remaining: String? {
+        guard vendor == "trial", let now = host["trial"] as? [String: Any] else { return nil }
+        if let why = now["note"] as? String ?? spent { return why }
+        let m = Int(count(now, Date().timeIntervalSince1970 < count(now, "resets") ? "minutes" : "minutes_limit")), left = count(now, "left")
+        let time = tr(m < 60 ? "{分} 分钟" : m % 60 == 0 ? "{时} 小时" : "{时} 小时 {分} 分", ["时": m / 60, "分": m % 60])
+        return tr("今天还能用 {时间} · 这个码还剩 {钱} 美元，大家合用 · 到 {日期}", ["时间": time, "钱": left < 1 ? String(format: "%.2f", left) : String(Int(left)), "日期": Setup.day(now)])
     }
     // False when the keychain keeps the item.
     @discardableResult private func erase(_ v: Vendor) -> Bool {
@@ -322,12 +386,17 @@ final class Setup: ObservableObject {
         return true
     }
     // Nothing left to work with, the daily login the running host uses included.
-    var bare: Bool { !Setup.vendors.contains { connected($0.maker) } && !(ready("deepseek") && host["keychain"] as? Bool != true) }
+    var bare: Bool { !Setup.vendors.contains { connected($0.maker) && ($0.id != "trial" || vendor == "trial") } && !(ready("deepseek") && host["keychain"] as? Bool != true) }
     // Why a check failed, or nil for a good key: 402 and 429 are a valid key with no balance or at its limit.
     // Google answers a wrong key with 400 and a reason; a region a company does not serve is no fault of the key.
     static func refusal(_ v: Vendor, _ status: Int, _ body: Data?) -> String? {
-        if [200, 402, 429].contains(status) { return nil }
         let error = (body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["error"] as? [String: Any]
+        if v.id == "trial" {
+            return status == 200 ? nil : tr(["trial_code": "这个邀请码用不了：可能输错了，或者已经用满、过期了。", "trial_tries": "试的次数太多了，过一会儿再来。",
+                "unsupported_country_region_territory": "你所在的地区用不了试用，可以填自己的 Key。", "trial_paused": "试用暂时停了，晚点再来，或者先用自己的 Key。",
+                "trial_busy": "试用这会儿有点挤，等几秒再试。"][error?["code"] as? String ?? ""] ?? "连不上试用服务器，看看网络再试。")
+        }
+        if [200, 402, 429].contains(status) { return nil }
         let reasons = (error?["details"] as? [[String: Any]] ?? []).compactMap { $0["reason"] as? String }
         if status == 401 || reasons.contains("API_KEY_INVALID") { return tr("{公司} 不认这把 Key，看看是不是没复制全，或者已经删掉了。", ["公司": v.company]) }
         // Google uses the one status for a region and for a project without billing: only its message tells them apart.

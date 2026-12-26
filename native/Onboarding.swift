@@ -5,10 +5,13 @@ import SwiftUI
 // First-run onboarding. The flow (a pure state machine with resume and fixed
 // gates), the step pills, the bottom bar and the permission rows follow
 // Freefall's OnboardingFlow and OnboardingView (MIT, third-party/LICENSE.Freefall).
-enum Card: Int, CaseIterable, Comparable {
-    case welcome, account, permissions, hotkey, office, trial
-    static func < (a: Card, b: Card) -> Bool { a.rawValue < b.rawValue }
-    var label: String { [tr("欢迎"), tr("连接"), tr("权限"), tr("唤醒"), tr("办公"), tr("试跑")][rawValue] }
+// The number is what is saved, so each keeps the one it had when a card was added: the invite is the seventh and shows second.
+enum Card: Int, Comparable {
+    case welcome, account, permissions, hotkey, office, trial, invite
+    static let shown: [Card] = [.welcome] + (Setup.invites ? [.invite] : []) + [.account, .permissions, .hotkey, .office, .trial]
+    var place: Int { Card.shown.firstIndex(of: self) ?? 0 }
+    static func < (a: Card, b: Card) -> Bool { a.place < b.place }
+    var label: String { [tr("欢迎"), tr("连接"), tr("权限"), tr("唤醒"), tr("办公"), tr("试跑"), tr("邀请码")][rawValue] }
 }
 
 enum OnboardingFlow {
@@ -19,7 +22,7 @@ enum OnboardingFlow {
     // Back to the card the user left. Permissions and later need the host, so
     // without it (first install, or the host is gone) resume at the account card.
     static func resume(bridged: Bool) -> Card {
-        let saved = Card(rawValue: UserDefaults.standard.integer(forKey: "onboarding.card")) ?? .welcome
+        let left = Card(rawValue: UserDefaults.standard.integer(forKey: "onboarding.card")) ?? .welcome, saved = Card.shown.contains(left) ? left : .account
         return bridged ? saved : min(saved, .account)
     }
     static func save(_ card: Card) { UserDefaults.standard.set(card.rawValue, forKey: "onboarding.card") }
@@ -74,7 +77,8 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
         // Kept for the host about to start; a running one hears it now.
         if card == .account, let v = setup.chosen { setup.pick(v.id) }
         switch card {
-        case .welcome: setup.startInstall(); card = .account
+        case .welcome: setup.startInstall(); card = Card.shown[1]
+        case .invite: setup.startInstall(); card = .account; settled()
         case .account where !setup.registered:
             // Writing the login item starts (or restarts) the host, which opens
             // its own panel; that instance resumes on the permission card.
@@ -87,10 +91,12 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
                 self.handoff(20)
             }
         case .trial: finish()
-        default: card = Card(rawValue: card.rawValue + 1)!
+        default: card = Card.shown[card.place + 1]
         }
     }
-    func back() { if card > .welcome, busy.isEmpty { card = Card(rawValue: card.rawValue - 1)! } }
+    func back() { if card > .welcome, busy.isEmpty { card = Card.shown[card.place - 1] } }
+    // With a pass the account card asks for nothing and goes on by itself once the background is in.
+    func settled() { if card == .account, setup.trialing, setup.install == .done { next() } }
     // The first-run instance leaves once the host's panel is up, so the window hands over without a gap.
     private func handoff(_ tries: Int) {
         let me = ProcessInfo.processInfo.processIdentifier
@@ -346,7 +352,7 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                ForEach(Card.allCases, id: \.self) { c in
+                ForEach(Card.shown, id: \.self) { c in
                     HStack(spacing: 4) {
                         if c < flow.card { Image(systemName: "checkmark").font(.caption2.bold()) }
                         Text(c.label).font(.caption.weight(.medium))
@@ -360,6 +366,7 @@ struct OnboardingView: View {
             Group {
                 switch flow.card {
                 case .welcome: welcome
+                case .invite: invite
                 case .account: account
                 case .permissions: permissions
                 case .hotkey: hotkey
@@ -377,7 +384,9 @@ struct OnboardingView: View {
                 Spacer()
                 Text(flow.busy.isEmpty ? OnboardingFlow.gate(flow.card, setup) ?? instead : flow.busy)
                     .font(.callout).foregroundStyle(.secondary)
-                if flow.card < .office {
+                if flow.card == .invite, !setup.trialing {
+                    Button(tr("没有，用自己的 Key")) { flow.next() }.controlSize(.large)
+                } else if flow.card < .office {
                     Button(flow.card == .welcome ? tr("开始设置") : tr("继续")) { flow.next() }
                         .keyboardShortcut(.defaultAction).controlSize(.large)
                         .disabled(OnboardingFlow.gate(flow.card, setup) != nil || !flow.busy.isEmpty)
@@ -386,6 +395,7 @@ struct OnboardingView: View {
             .padding(.horizontal, 24).padding(.vertical, 14)
         }
         .frame(width: Onboarding.size.width, height: Onboarding.size.height)
+        .onChange(of: setup.install) { flow.settled() }
     }
 
     // Going on from a company without a key says whose model gets the screenshots.
@@ -427,14 +437,30 @@ struct OnboardingView: View {
         }
     }
 
+    @ViewBuilder var invite: some View {
+        if let v = Setup.trial {
+            VStack(alignment: .leading, spacing: 14) {
+                title(tr("有邀请码吗？"), tr("有就填在这儿，直接用 GPT 6.2 Sol，不用自己申请 Key。")).frame(maxWidth: .infinity)
+                choice(selected: setup.trialing) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !setup.trialing { HStack { KeyField(setup: setup, vendor: v, prompt: tr("邀请码"), button: tr("开始试用")) } }
+                        KeyLine(key: setup.trialing ? .saved : setup.checks[v.id] ?? .none, company: "", saved: setup.welcomed)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(v.about).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VendorLinks(vendor: v)
+            }
+        }
+    }
+
     var account: some View {
         let v = setup.shown, key = setup.key(v), own = v.id == "deepseek"
         return VStack(alignment: .leading, spacing: 14) {
-            title(tr("连上模型"), tr("Key 先免费验证一次，通过后才存进本机钥匙串。以后在设置里随时能换。")).frame(maxWidth: .infinity)
-            if !setup.older {
+            title(tr("连上模型"), setup.trialing ? setup.welcomed : tr("Key 先免费验证一次，通过后才存进本机钥匙串。以后在设置里随时能换。")).frame(maxWidth: .infinity)
+            if !setup.older, !setup.trialing {
                 VStack(alignment: .leading, spacing: 8) {
                     Picker(tr("用哪家的模型"), selection: Binding(get: { setup.maker }, set: { setup.pick($0) })) {
-                        ForEach(Setup.vendors.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
+                        ForEach(Setup.own.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
                     }.pickerStyle(.segmented)
                     Text(v.about).font(.caption).foregroundStyle(.secondary)
                 }
@@ -454,19 +480,21 @@ struct OnboardingView: View {
                         .disabled(setup.account == "daily")
                 }
             }
-            choice(selected: setup.saved.contains(v.id) && (!own || setup.account == "key")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(tr(setup.saved.contains(v.id) ? "{模型} API Key 已存入钥匙串" : "使用 {模型} API Key", ["模型": v.name])).font(.headline)
-                        Spacer()
-                        VendorLinks(vendor: v)
+            if !setup.trialing {
+                choice(selected: setup.saved.contains(v.id) && (!own || setup.account == "key")) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(tr(setup.saved.contains(v.id) ? "{模型} API Key 已存入钥匙串" : "使用 {模型} API Key", ["模型": v.name])).font(.headline)
+                            Spacer()
+                            VendorLinks(vendor: v)
+                        }
+                        if v.maker == "kimi" { KimiSide(setup: setup) }
+                        HStack {
+                            KeyField(setup: setup, vendor: v, prompt: tr(setup.saved.contains(v.id) ? "如需更换，粘贴新的 Key（⌘V）" : "粘贴 {模型} 的 Key（⌘V）", ["模型": v.name])).id(v.id)
+                            if own, key == .saved && setup.account != "key" { Button(tr("改用它")) { setup.account = "key" } }
+                        }
+                        KeyLine(key: key, company: v.company, saved: tr("可以使用"))
                     }
-                    if v.maker == "kimi" { KimiSide(setup: setup) }
-                    HStack {
-                        KeyField(setup: setup, vendor: v, prompt: tr(setup.saved.contains(v.id) ? "如需更换，粘贴新的 Key（⌘V）" : "粘贴 {模型} 的 Key（⌘V）", ["模型": v.name])).id(v.id)
-                        if own, key == .saved && setup.account != "key" { Button(tr("改用它")) { setup.account = "key" } }
-                    }
-                    KeyLine(key: key, company: v.company, saved: tr("可以使用"))
                 }
             }
             Spacer(minLength: 0)

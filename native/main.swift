@@ -990,6 +990,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     func startVoice() {
         guard !hidden, recorder == nil, voice == nil, !awaitingPermission else { return }
+        // Nothing under way and no trial time left today: said now, not after a line spoken in vain.
+        if free, let spent = onboarding.setup.spent { say(spent, seconds: 8); return }
         guard speech else { say(tr("语音还没准备好，等会儿再点麦克风")); return }
         // With no input device the engine still reports a phantom format and installTap raises an uncatchable format-mismatch exception; fall back to typing.
         guard AVCaptureDevice.default(for: .audio) != nil else {
@@ -1592,6 +1594,14 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         case "animations": animations = data["on"] as? Bool; return
         case "state":
             onboarding.setup.host = data
+            // Back from leaving the trial. The first answer can come before the host has its keys, so a moment later.
+            if UserDefaults.standard.bool(forKey: "trial.left") {
+                UserDefaults.standard.removeObject(forKey: "trial.left")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
+                    let setup = onboarding.setup
+                    say(setup.model(setup.vendor).map { tr("已退出试用，现在用的是 {模型}。", ["模型": $0]) } ?? tr("已退出试用。选一家填好 Key，就能接着用。"), seconds: 8)
+                }
+            }
             // The plugin's own skins folder; the same one sent again changes nothing.
             if let dir = data["skinsDir"] as? String, dir != skinsDir { skinsDir = dir; dress() }
             // The upgraded host reports the plugin it really loaded: only a match is a finished upgrade.
