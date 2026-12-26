@@ -13,6 +13,7 @@ What changed for people using Deepfall, newest first. The date under each headin
 - **Speech is recognised by the company you picked:** GPT's recogniser with GPT, Gemini's with Gemini. Kimi has none and borrows DeepSeek's; without DeepSeek connected, you type.
 - **Web search is only there with DeepSeek.** The other three do without that tool: they open web pages directly or search in your browser.
 - **When something is refused, Deepfall says by whom and why.** A wrong key, a used-up balance or allowance and an unsupported region are each named, with where to go. When a company asks for fewer requests, Deepfall waits as long as it says, up to a minute, and carries on instead of failing.
+- **Changing the model or the thinking level, or starting a new conversation, no longer says “已暂停” (paused) when nothing is running.** With a task running it still does.
 - **This upgrade updates one small background component.** On the Mac that is usually a few MB; on Windows the whole runtime is downloaded again, so the first start takes longer.
 
 ## What's new in 0.22.0

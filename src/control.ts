@@ -92,6 +92,8 @@ type Control = {
   yieldId?: string
   continuation?: string
   next?: boolean
+  // The session is closing with nothing running.
+  quiet?: boolean
   needsRead?: boolean
   // menus: ids of the top menu-bar items in the app's newest full read.
   focus: Map<string, { windowId?: string, focusedWindowId?: string, popup?: boolean, menus?: string[] }>
@@ -365,6 +367,8 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     // A teaching answer's frame follows its reply once, only when the turn ended well.
     const mark = phase === 'ready' && !s.failure ? s.teach?.mark : undefined
     if (phase !== 'active') delete s.teach?.mark
+    // Closing an idle session interrupts nothing, so it is no pause to report; one that will not settle still is.
+    if (s.quiet && (phase === 'stopping' || phase === 'paused' && !queued(s.agent))) return
     notify(s.agent, s.view, held ? unconfirmed : reply, held || (reply && s.failure) ? 'error' : done ? 'done' : cheer ? 'cheer' : undefined, mark)
   }
 
@@ -468,6 +472,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     if (only && (action !== 'submit' || s.view.phase !== 'ready' || s.next || s.yieldId || s.continuation || queued(agent))) throw new Error(unsent)
     // A submit outside ready redirects: busy through its stop until the follow-up runs.
     s.next = action === 'submit' && s.view.phase !== 'ready'
+    s.quiet = action === 'disable' && s.view.phase === 'ready' && agent.status === 'idle' && !queued(agent)
     if (s.yieldId) {
       delete s.yieldId
       if (s.view.yieldId) show(s, 'paused', '已暂停，键鼠已释放。')
