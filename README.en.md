@@ -70,7 +70,7 @@ Changed your mind midway? Say “Make it Monterey and keep that photo.” Deepfa
 
 ## The panel and the menu
 
-There is one slim panel. It opens next to Bluebell, or at the top center of the screen if you use the minimal bar. The screenshots on this page show the Chinese interface; the English one has the same layout.
+There is one slim panel. It opens next to Bluebell, or at the top center of the screen if you use the minimal bar. The screenshots in this table show the Chinese interface; the English one has the same layout.
 
 | State | Screenshot | What is happening |
 | --- | --- | --- |
@@ -121,9 +121,9 @@ In mainland China it installs without a proxy: it downloads from the official so
 Already have Deepfall? See [Upgrading from an earlier version](#upgrading-from-an-earlier-version).
 
 <p align="center">
-  <img src="assets/v014-onboarding-welcome.png" width="32%" alt="Setup, Welcome page: the whale icon, Deepfall and three key points">
-  <img src="assets/v014-onboarding-permissions.png" width="32%" alt="Setup, Permissions page: Accessibility and Screen Recording allowed with green lights, the microphone still to allow">
-  <img src="assets/v014-onboarding-wake.png" width="32%" alt="Setup, Wake page: the current shortcut ⌥ Space shown large, five presets below and three tip cards">
+  <img src="assets/en-setup-welcome.png" width="32%" alt="Setup, Welcome page: the whale icon, Deepfall and three key points">
+  <img src="assets/en-setup-permissions.png" width="32%" alt="Setup, Permissions page: Accessibility and Screen Recording are allowed, the microphone is still to do">
+  <img src="assets/en-setup-wake.png" width="32%" alt="Setup, Wake page: the current shortcut, ⌥ Space, shown large above five presets and three tips">
 </p>
 
 ### Option 2: command line
@@ -151,6 +151,10 @@ How it differs from the Mac: there is no office document conversion engine (“E
 ### Got an invite code?
 
 Official packages take an invite code, so you can try GPT 6.2 Sol without a key of your own. Enter it when you first open Deepfall, or later under Settings › Model. The trial comes with a set amount of credit and a daily time limit. During the trial, your screenshots, instructions and voice recordings go through Deepfall's relay on the way to OpenAI. The relay counts usage and doesn't keep any of it. Builds you compile yourself don't have this.
+
+<p align="center">
+  <img src="assets/en-setup-invite.png" width="48%" alt="Setup, Invite code page: a box for the code, a Start trial button, and a note that the trial goes through Deepfall's relay server on the way to OpenAI">
+</p>
 
 ### Connect DeepSeek
 
