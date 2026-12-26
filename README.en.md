@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20.dmg%20%C2%B7%20about%2012.4%20MB-0A84FF?style=for-the-badge&logo=apple&logoColor=white" height="48" alt="Download for Mac (.dmg, about 12.4 MB)"></a>
+  <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20.dmg%20%C2%B7%20about%2012.5%20MB-0A84FF?style=for-the-badge&logo=apple&logoColor=white" height="48" alt="Download for Mac (.dmg, about 12.5 MB)"></a>
   <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20.exe%20%C2%B7%20about%2022%20MB-0078D4?style=for-the-badge" height="48" alt="Download for Windows (.exe, about 22 MB)"></a>
   <br>
   <sub>Both buttons open the same release page: on a Mac pick <code>Deepfall-&lt;version&gt;.dmg</code>, on Windows pick <code>Deepfall-Setup-win-x64.exe</code> (a portable build of about 14 MB is there too)</sub>
@@ -27,7 +27,7 @@
   <a href="README.md"><strong>简体中文</strong></a>　·　<a href="#install">Install</a>　·　<a href="#permissions-and-privacy">Privacy</a>　·　<a href="#faq">FAQ</a>　·　<a href="CHANGELOG.en.md">Changelog</a>　·　<a href="https://github.com/kingcharleslzy-ai/deepfall/issues/new">Feedback</a>
 </p>
 
-- **Native on Mac and Windows.** The Mac build is a `.dmg` of about 12.4 MB, signed with an Apple Developer ID and notarized by Apple, universal for Apple Silicon and Intel. The Windows 10/11 (x64) installer is about 22 MB, with a portable build of about 14 MB. Double-click to install: no terminal and no administrator rights.
+- **Native on Mac and Windows.** The Mac build is a `.dmg` of about 12.5 MB, signed with an Apple Developer ID and notarized by Apple, universal for Apple Silicon and Intel. The Windows 10/11 (x64) installer is about 22 MB, with a portable build of about 14 MB. Double-click to install: no terminal and no administrator rights.
 - **Installs in mainland China without a proxy.** When it first sets up the background service or an extension, it tries the official registry and a public mirror in China (npmmirror) for a few seconds each, downloads from the faster one, switches over if one stalls, and checks every file against a locked manifest.
 - **Tuned for DeepSeek Flash.** It is the default: accurate clicks, fast runs, and it lets go the moment you step in. You can also [switch to your own GPT, Gemini or Kimi](#switch-to-gpt-gemini-or-kimi). The interface is Chinese first; instructions in English are understood.
 - **You can watch every step, change course or stop.** The title bar shows, live, what the model says this step is doing, with “step N · X s”. Say one more sentence and it carries on with the change; say 停 or click Stop and it stops.
@@ -55,7 +55,7 @@ Say any of these, or paste one into the panel:
 
 Changed your mind midway? Say “Make it Qingdao and keep that photo.” Deepfall stops cleanly, rereads the window and continues with the change. Saying 停, 停下 or 取消 stops the task.
 
-**Latest: 0.22.0.** Bluebell and the bar each come in three sizes: pick one under Settings › Experience and it changes at once and is remembered. With the “office documents in place” extension, Deepfall now reads, merges and creates PDFs with nothing more to download, and Chinese fonts are embedded in the file. On the Mac, files can be dragged into another app, pop-up menus take the keyboard, a value filled in is really saved, and quitting or upgrading right after opening no longer hangs in the background. A file that cannot be read is given up after 15 seconds, so the task goes on another way. On the Mac the thinking level is now 低 (low) by default, so complex tasks are more likely to be finished; pick 关闭 (off) in Settings for more speed. [Full changelog →](CHANGELOG.en.md)
+**Latest: 0.23.0.** You can now pick the model: DeepSeek, GPT, Gemini or Kimi. Add your own key under Settings › Model; if you change nothing, it is still DeepSeek. Pick DeepSeek to spend less and GPT to go faster; we have not yet run a whole task on Kimi with a real key. Speech is recognised by the company you picked, and Kimi borrows DeepSeek's. A wrong key, a used-up allowance or a lost connection is named, with the company and what to do. Windows can set the thinking level too, and on the Mac an empty input box no longer holds back an update. [Full changelog →](CHANGELOG.en.md)
 
 <p align="center">
   <img src="assets/v019-bluebell-light.png" width="48%" alt="Light theme: Bluebell, a small blue-haired pet in a maid dress with a fish tail, sits on the desktop; above her a frosted white input bar reads 想让我帮你做什么？ (What can I do for you?), with send and microphone buttons">
@@ -68,7 +68,7 @@ Changed your mind midway? Say “Make it Qingdao and keep that photo.” Deepfal
 
 - **Just say it.** Press the shortcut and talk, or click the panel to type. Deepfall clicks, types and checks the result in Chrome, WPS, Finder and any other desktop app.
 - **It never fights you for the mouse.** Move, scroll or type in other apps and it keeps working. Touch the app it is operating and it lets go at once. After you have been idle for 3 seconds it rereads the window and carries on.
-- **Download and go, and your setup stays as it is.** On a Mac, a `.dmg` of about 12.4 MB: drag it into Applications and open it. On Windows, an installer of about 22 MB: double-click it. The onboarding installs the background service. Its own background process, its own data folder, no listening ports, and none of the plugins, hooks or patches from your everyday DSH.
+- **Download and go, and your setup stays as it is.** On a Mac, a `.dmg` of about 12.5 MB: drag it into Applications and open it. On Windows, an installer of about 22 MB: double-click it. The onboarding installs the background service. Its own background process, its own data folder, no listening ports, and none of the plugins, hooks or patches from your everyday DSH.
 
 <p align="center">
   <img src="assets/09-hero-workspace.png" width="100%" alt="Deepfall at work: the panel at the top of the screen shows 执行中 (working) with a red stop button while a browser below searches the web by itself">
@@ -111,14 +111,14 @@ No administrator rights on either system, and no DSH, Homebrew or Node.js needed
 
 | Your computer | Download | Size |
 | --- | --- | --- |
-| Mac (macOS 15.4+, Apple Silicon or Intel) | `Deepfall-<version>.dmg`, see [Option 1](#option-1-recommended-no-terminal-download-the-dmg) | about 12.4 MB |
+| Mac (macOS 15.4+, Apple Silicon or Intel) | `Deepfall-<version>.dmg`, see [Option 1](#option-1-recommended-no-terminal-download-the-dmg) | about 12.5 MB |
 | Mac, if you prefer Terminal | one command, see [Option 2](#option-2-command-line) | — |
 | Windows 10/11 (x64) | `Deepfall-Setup-win-x64.exe`, see [Windows](#windows) | about 22 MB |
 | Windows, without installing | portable `DeepfallApp-win-Portable.zip` | about 14 MB |
 
 ### Option 1 (recommended, no terminal): download the `.dmg`
 
-1. Open the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest) and download the **`.dmg` installer** there (named `Deepfall-<version>.dmg`, about 12.4 MB, universal for Apple Silicon and Intel). It is signed with an Apple Developer ID and notarized by Apple, so Gatekeeper opens it without a warning.
+1. Open the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest) and download the **`.dmg` installer** there (named `Deepfall-<version>.dmg`, about 12.5 MB, universal for Apple Silicon and Intel). It is signed with an Apple Developer ID and notarized by Apple, so Gatekeeper opens it without a warning.
 2. Open the `.dmg`, drag `Deepfall` into Applications and double-click it.
 3. On a first install, follow the six-step onboarding. It installs the dedicated background service over the network (on a new Mac without DSH or Node.js too, in 1–5 minutes depending on your network, picking the faster source by itself in mainland China without a proxy, and without touching your everyday DSH), connects a model (DeepSeek by default), walks you through the permissions (with an optional one-click ask for the Desktop, Documents and Downloads folders), lets you pick the wake shortcut, offers the optional office documents extension and ends with a test run. Upgrading from an earlier version only needs the new app opened once; see [Upgrading from an earlier version](#upgrading-from-an-earlier-version) below.
 
@@ -184,7 +184,7 @@ On 0.16.x or earlier there is no built-in updater, so upgrade by hand this once.
 <details>
 <summary><strong>Manual install, building from source and other paths</strong></summary>
 
-- **Manual download**　From the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest), download `install.sh`, `SHA256SUMS` and `dsh-flash-control-<version>.tgz` into one directory and run `sh install.sh --tgz dsh-flash-control-<version>.tgz` (put the version you downloaded in place of `<version>`, for example `0.22.0`). The script checks the package against `SHA256SUMS` first.
+- **Manual download**　From the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest), download `install.sh`, `SHA256SUMS` and `dsh-flash-control-<version>.tgz` into one directory and run `sh install.sh --tgz dsh-flash-control-<version>.tgz` (put the version you downloaded in place of `<version>`, for example `0.23.0`). The script checks the package against `SHA256SUMS` first.
 - **A specific version**　`DEEPFALL_VERSION=x.y.z sh install.sh` installs one release. Without it, the latest release is installed.
 - **Build from source**　You need an Xcode toolchain with a macOS 15.4 or newer SDK. In the source directory run `npm ci && npm run build && npm pack`, which writes `dsh-flash-control-<version>.tgz`, then `sh packaging/install.sh --tgz dsh-flash-control-<version>.tgz`. To build your own `.dmg`, run `sh packaging/build-dmg.sh`.
 - **Other paths**　`DEEPFALL_HOME`, `DEEPFALL_HOST`, `DAILY_DSH_HOME` and `DEEPFALL_NODE_DIR` override the data directory, the host directory, the everyday DSH directory and the directory that holds node.

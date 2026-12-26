@@ -4,9 +4,13 @@
 
 按版本从新到旧，记录每次发布对使用的人有什么变化。每个版本标题下面的日期是发布日期（UTC），旁边的链接是那一版的发布页和安装包。0.14.0 以前的版本见[全部发布](https://github.com/kingcharleslzy-ai/deepfall/releases)。
 
-## 下一版新亮点（还没发布）
+## 0.23.0 新亮点
+
+<sub>2026-12-26 · [v0.23.0](https://github.com/kingcharleslzy-ai/deepfall/releases/tag/v0.23.0)</sub>
 
 - **能换模型了：DeepSeek、GPT、Gemini、Kimi 四选一。** 在「设置 › 模型」里选一家，填上你自己的 Key 就能用。几家的 Key 可以都存着，换一家不用重启；不想留了，在同一页点「删除密钥」。升级后什么都不动，还是 DeepSeek。
+- **怎么选：想省就用 DeepSeek，想快就用 GPT。** 我们在 Mac 上让三家各做同样的 12 件活，每件两遍，思考都用「低」。DeepSeek 做成 24 次，GPT 20 次，Gemini 22 次。做一件的用时（中位数），GPT 54 秒，Gemini 104 秒，DeepSeek 135 秒。平均每件花费，DeepSeek 约 0.025 美元，GPT 约 0.083，Gemini 约 0.149；DeepSeek 按平时价算，高峰时段贵一倍，也还是最省。只比了 12 件活，做成多少的差别可能只是运气。
+- **Kimi 还没实际用过。** 它是按官方接口接的，我们还没拿真 Key 跑过一件完整的活。碰到问题，请[告诉我们](https://github.com/kingcharleslzy-ai/deepfall/issues/new)。
 - **各家的 Key 怎么来。** GPT 用 OpenAI 平台的 Key，ChatGPT 会员不带 Key，要另建一把；Gemini 用 Google AI Studio 的 Key；Kimi 用会员自带的 Key，国内和海外分开选。费用都算在你自己的账户上。
 - **截图和指令只发给你选的那一家。** 出错了也不会自己换到另一家。换模型时还没识别完的那句话会作废，不会交给新选的那家。Key 只存在钥匙串（Mac）或凭据管理器（Windows）里。
 - **思考等级跟着模型走。** GPT、Gemini 有低、中、高三档，Kimi 只有低和高，这三家都没有“关闭”。以前选过的等级会留着，换到没有这一档的模型，就用最近的一档。Windows 现在也能选了，在「设置 › 模型」里；DeepSeek 照旧默认关闭。

@@ -4,9 +4,13 @@
 
 What changed for people using Deepfall, newest first. The date under each heading is the release date (UTC), and the link next to it is that release's page with its installers. Versions before 0.14.0 are on the [releases page](https://github.com/kingcharleslzy-ai/deepfall/releases).
 
-## What's new in the next version (not released yet)
+## What's new in 0.23.0
+
+<sub>2026-12-26 · [v0.23.0](https://github.com/kingcharleslzy-ai/deepfall/releases/tag/v0.23.0)</sub>
 
 - **Pick your model: DeepSeek, GPT, Gemini or Kimi.** Choose one under Settings › Model and add your own key. You can keep a key for each and switch without restarting; to drop one, click **删除密钥** (Delete key) on the same page. If you change nothing after the upgrade, it is still DeepSeek.
+- **Which one to pick: DeepSeek to spend less, GPT to go faster.** On a Mac, we gave three of them the same 12 tasks, twice each, all with thinking on low. DeepSeek finished 24 of 24, GPT 20 and Gemini 22. The median time for a task was 54 seconds with GPT, 104 with Gemini and 135 with DeepSeek. The average cost was about $0.025 with DeepSeek, $0.083 with GPT and $0.149 with Gemini; the DeepSeek figure is at its normal price, and at peak hours it costs twice as much, still the least. With only 12 tasks, the difference in how many were finished may just be luck.
+- **Kimi has not been tried for real yet.** It is built to Kimi's official interface, but we have not run a whole task with a real key. If something goes wrong, please [tell us](https://github.com/kingcharleslzy-ai/deepfall/issues/new).
 - **Where the keys come from.** GPT takes a key from the OpenAI platform; a ChatGPT subscription does not include one, so create it separately. Gemini takes a key from Google AI Studio. Kimi takes the key that comes with a Kimi membership, with mainland China and international accounts chosen separately. Usage is billed to your own account.
 - **Screenshots and instructions go only to the one you picked.** An error never moves you to another company. Speech still being recognised when you switch is dropped, never handed to the new one. Keys are kept only in the Keychain (Mac) or Credential Manager (Windows).
 - **Thinking levels follow the model.** GPT and Gemini have low, medium and high; Kimi has low and high; none of the three can be switched off. A level you picked before is kept, and a model without it uses the nearest one it has. Windows can now set the level too, under Settings › Model; with DeepSeek it stays off by default.
