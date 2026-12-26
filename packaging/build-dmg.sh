@@ -73,7 +73,7 @@ cp third-party/LICENSE.Sparkle "$res/LICENSE.Sparkle"
 anim=node_modules/@deepseek-ai/dsh-cua-animations
 [ "$(node -p 'require(process.argv[1]).version' "./$anim/package.json")" = "$(node -p 'require("./package.json").engines.dsh')" ] ||
   fail "动画源码与 DSH 宿主版本不一致，先 npm install。"
-for a in arm64 x64; do node "$anim/native/build.mjs" --arch $a --output-directory "$work/animator-$a" >/dev/null || fail "动画程序编译失败（$a）。"; done
+for a in arm64 x64; do node "$anim/native/build.mjs" --arch $a --output-directory "$work/animator-$a" >/dev/null || fail "动画程序编译失败（${a}）。"; done
 mkdir -p "$app/Contents/Helpers"
 lipo -create "$work/animator-arm64/dsh-cua-animator" "$work/animator-x64/dsh-cua-animator" -output "$app/Contents/Helpers/dsh-cua-animator"
 cp "$work/animator-arm64/WindowBorder.metal" "$res/WindowBorder.metal"

@@ -95,7 +95,7 @@ if [ -z "$node" ]; then
   [ "$got" = yes ] || fail "无法下载 Node.js（官方源和国内镜像都没成功），可从 nodejs.org 安装 Node.js $version 后重试。" "Node.js wouldn't download, from the official site or the China mirror. You can install Node.js $version from nodejs.org, then try again."
   mkdir -p "$root" "$work/node"
   tar -xzf "$work/node.tgz" --strip-components 1 -C "$work/node"
-  [ ! -e "$runtime" ] || fail "已有的运行时无法使用，请检查 $runtime。" "The Node.js that's already there doesn't work. Check $runtime."
+  [ ! -e "$runtime" ] || fail "已有的运行时无法使用，请检查 ${runtime}。" "The Node.js that's already there doesn't work. Check $runtime."
   mv "$work/node" "$runtime"
   node="$runtime/bin/node"
 fi
