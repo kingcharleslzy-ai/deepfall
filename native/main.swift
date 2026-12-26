@@ -411,7 +411,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     // continuation until it runs), or speech still being transcribed.
     var working: Bool { ["active", "stopping", "blocked"].contains(phase) || yieldId != nil }
     // Also a card or form under the bar, a notebook save awaiting its receipt and unsaved settings.
-    var busy: Bool { working || submitted || panel.editing || pending != nil || !queue.isEmpty || card != nil || memoSaving != nil || settings.unsaved }
+    var busy: Bool { working || submitted || panel.editing && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || pending != nil || !queue.isEmpty || card != nil || memoSaving != nil || settings.unsaved }
     var free: Bool { !working && !submitted && (phase == "ready" || phase == "off") }
     // An accepted update holds back new tasks: a line or speech begun while nothing is working.
     // What was already typed, recorded or redirecting goes through, as do stopping and redirecting.
