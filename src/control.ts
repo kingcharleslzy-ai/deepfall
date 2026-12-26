@@ -18,7 +18,7 @@ import type { SessionSeq } from '@deepseek-ai/dsh-session'
 import type { CuaOperation } from '@deepseek-ai/dsh-cua/api'
 import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { ToolExecutionToken, ToolRunContext, ToolStep } from '@deepseek-ai/dsh-tools'
-import { appNames, discover, helpers, dropHelpers, named, program, type Front } from './desktop.ts'
+import { appNames, discover, helpers, dropHelpers, named, noWindow, program, type Front } from './desktop.ts'
 import { instant, knownId, tentative, type Instant } from './instant.ts'
 import { join, lang, tongue, tr } from './lang.ts'
 import { complaint, faultOf, trial, vendorOf, vendors } from './model.ts'
@@ -157,7 +157,8 @@ const killRefusal = '不能用活动监视器、强制退出或命令行结束�
 // A made-up helper name (#504: one program error in seven) gets the real list, on that error only. A paste the app has no working
 // command for never started, unlike PASTE_NOT_CONSUMED, so the same text may be typed.
 const unpasted = /\bAccessibility element is disabled\b|\bNo standard Paste command is available\b/
-export const helperHint = (text: string, paste = false) => paste && unpasted.test(text) ? '这里不收粘贴，刚才什么都没贴进去。光标已经在输入框里就用 typeText 打同样的字；不在就先点进去，再打。' : /\b(?:df\w*|cua_run_code) is not defined\b/.test(text) ? '可用助手只有 dfFind、dfReadPage、dfMenu、dfDialog、dfPasteFile、dfOpen 和 cua 对象；dfApp、dfWin 只在开场预读或 var [dfApp, dfWin] = await dfOpen(...) 之后才有。' : undefined
+export const helperHint = (text: string, paste = false) => paste && unpasted.test(text) ? '这里不收粘贴，刚才什么都没贴进去。光标已经在输入框里就用 typeText 打同样的字；不在就先点进去，再打。' : /\b(?:df\w*|cua_run_code) is not defined\b/.test(text) ? '可用助手只有 dfFind、dfReadPage、dfMenu、dfDialog、dfPasteFile、dfOpen 和 cua 对象；dfApp、dfWin 只在开场预读或 var [dfApp, dfWin] = await dfOpen(...) 之后才有。'
+  : text.includes(noWindow) ? '焦点现在不在这个应用的任何窗口上，所以读不到，也切不过去。它一个窗口都没开，就用 var [dfApp, dfWin] = await dfOpen("应用名") 让它开一个；刚关掉面板或对话框，就等半秒再读。' : undefined
 // A program that timed out before touching any window was doing a file or command job (#610): point it at those tools.
 const idleTimeout = '这段程序没有操作任何窗口就超时了。程序里只做窗口操作；读文件请用 read，跑命令请用命令行工具，不要原样重试。'
 const menuRefusal = '不要直接点开菜单栏的顶层菜单，展开的菜单会接走之后的按键并可能卡死应用。菜单命令用 await dfMenu(dfApp, "文件 > 存储") 一步触发，想看菜单内容就只传顶层菜单名给 dfMenu。'
