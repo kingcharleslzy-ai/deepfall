@@ -44,9 +44,12 @@ namespace Deepfall
         readonly TextBlock trialTitle = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap }, trialStatus = Small("");
         readonly Ui.TextBox code;
         readonly Ui.Button trade, leave;
-        int asking;   // the key check under way: another maker, a deletion or a newer check ends it unsaved
+        // The check of a key or an invite code under way, and whose it is; one for all of these windows, as closing one or opening
+        // another is no change of mind. Another maker picked, a skip, a deletion or a newer check ends it unsaved.
+        static int asking;
+        static Maker? checking;
+        static int Check(Maker? m) { checking = m; return ++asking; }
         bool picking;   // a click that has just been taken as another maker's
-        int trading;   // that one while it is an invite code's: any maker picked meanwhile ends it
         // The runtime's preparation (or a failure to start) as the status line has it, with cancel and retry.
         readonly TextBlock prep = Note(""), prepAbout = Small("");
         readonly Ui.CardControl prepCard, connection;
@@ -145,7 +148,7 @@ namespace Deepfall
                 Header("API Key", null), makerAbout, Small("只存进 Windows 凭据管理器，不写文件"), sourceTrack, key,
                 Row(Act("验证并保存", async () => await SaveKey(), true), Act("删除密钥", DropKey), links)) };
             (invite, _, _) = Invite(Header("有邀请码吗？", "有就填在这儿，直接用 GPT 6.2 Sol，不用自己申请 Key。"),
-                Act("没有，用自己的 Key", () => { asking++; Say($""); invite!.Visibility = Visibility.Collapsed; welcome.Visibility = Visibility.Visible; }));
+                Act("没有，用自己的 Key", () => { Check(null); Say($""); invite!.Visibility = Visibility.Collapsed; welcome.Visibility = Visibility.Visible; }));
             leave = Act("退出试用", Leave);
             (trialCard, code, trade) = Invite(Stack(trialTitle, trialStatus), leave);
             prepCard = Card(Ui.SymbolRegular.ArrowDownload24, "运行环境与后台", null,
@@ -269,7 +272,6 @@ namespace Deepfall
             {
                 // A key typed for one maker never goes to another.
                 drawn = m;
-                asking++;
                 key.Password = "";
                 Say($"");
                 key.PlaceholderText = Lang.T($"粘贴 {m.Name} 的 Key（Ctrl+V）");
@@ -287,7 +289,7 @@ namespace Deepfall
             code.PlaceholderText = Lang.Of(m.Stored ? "换一个新码" : "邀请码");
             (trade.Content, trade.Appearance) = (Lang.Of(m.Stored ? "保存" : "开始试用"), m.Stored ? Ui.ControlAppearance.Secondary : Ui.ControlAppearance.Primary);
             leave.Visibility = m.Stored ? Visibility.Visible : Visibility.Collapsed;
-            if (trial) invite.Visibility = welcome.Visibility = Visibility.Collapsed;   // the one asks for the same code, the other tells of a key and of nobody in between
+            if (trial || m.Stored) invite.Visibility = welcome.Visibility = Visibility.Collapsed;   // the one asks for the same code, the other tells of a key and of nobody in between; neither is news once there is a key
             prepAbout.Text = Lang.Of(trial && m.Stored ? "第一次打开要联网下载约 173 MB（运行环境和 DeepSeek 官方后台引擎），装好后长期复用"
                 : "第一次打开要联网下载约 173 MB（运行环境和 DeepSeek 官方后台引擎），装好后长期复用；下载时可以先填 Key");
             makerCard.Visibility = panel.OneMaker ? Visibility.Collapsed : Visibility.Visible;
@@ -318,7 +320,7 @@ namespace Deepfall
         void Pick(Maker m)
         {
             picked = m;
-            if (trading == asking && asking > 0) { asking++; Say($""); }
+            if (checking != null && checking != m) { Check(null); Say($""); }
             if (Ready(m)) panel.Use(m.Id);
             if (m.Id == panel.Vendor && m.Stored) picked = null;   // the page follows the host again
             Model();
@@ -339,27 +341,25 @@ namespace Deepfall
         // The code is traded for a pass, stored where a key would be, and the host starts again on the trial.
         async Task Redeem(Ui.TextBox box)
         {
-            var mine = ++asking;
             var value = box.Text.Trim();
-            if (value.Length == 0) { Say($"先填邀请码。"); return; }
+            if (value.Length == 0) { Check(null); Say($"先填邀请码。"); return; }
             Say($"正在核对邀请码…");
-            trading = mine;
+            var mine = Check(Maker.Trial);
             var (pass, said) = await Trial.Redeem(value);
             if (mine != asking) return;
-            trading = 0;
+            checking = null;
             if (pass != null && !Native.SaveSecret(Maker.Trial.Target, pass)) said = NotSaved;
             else if (pass != null)
             {
                 box.Text = "";
-                invite.Visibility = welcome.Visibility = Visibility.Collapsed;
                 picked = Maker.Trial;
                 panel.RestartHost("trial");
             }
-            Say(said);
+            panel.Tell(said);
         }
         void Leave()
         {
-            asking++;
+            Check(null);
             if (!Native.DeleteSecret(Maker.Trial.Target)) { Say($"没删掉，过一会儿再试。"); return; }
             picked = null;
             panel.Leave();
@@ -368,7 +368,7 @@ namespace Deepfall
         void DropKey()
         {
             picked = drawn;
-            asking++;
+            Check(null);
             if (!drawn!.Stored) { Say($"这里还没存 Key。"); return; }
             Native.DeleteSecret(drawn.Target);
             Say($"密钥已删除。");
@@ -486,26 +486,27 @@ namespace Deepfall
         async Task SaveKey()
         {
             var m = drawn!;
-            var mine = ++asking;
+            var mine = Check(null);
             var value = key.Password.Trim();
             if (value.Length == 0) { Say($"先填 API Key。"); return; }
             if (value.Any(c => c <= ' ' || c > '~')) { Say(m.Unknown); return; }   // no key has these, and a request header cannot carry them
             Say($"正在向 {m.Company} 免费验证…");
+            checking = m;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.TryAddWithoutValidation(m.Header, m.Header == "Authorization" ? "Bearer " + value : value);
             int code;
             string body;
             try { using var answer = await http.GetAsync(m.Check); code = (int)answer.StatusCode; body = await answer.Content.ReadAsStringAsync(); }
-            catch { if (mine == asking) Say($"连不上 {m.Company}，检查一下网络再试。"); return; }
+            catch { if (mine == asking) { checking = null; panel.Tell($"连不上 {m.Company}，检查一下网络再试。"); } return; }
             if (mine != asking) return;
-            if (m.Refusal(code, body) is FormattableString why) { Say(why); return; }
-            if (!Native.SaveSecret(m.Target, value)) { Say(NotSaved); return; }
+            checking = null;
+            if (m.Refusal(code, body) is FormattableString why) { panel.Tell(why); return; }
+            if (!Native.SaveSecret(m.Target, value)) { panel.Tell(NotSaved); return; }
             foreach (var other in Maker.All) if (other.Id == m.Id && other != m) Native.DeleteSecret(other.Target);
             key.Password = "";
-            Say($"验证通过，已保存，后台正在用新密钥重启。");
-            invite.Visibility = welcome.Visibility = Visibility.Collapsed;
             panel.RestartHost(m.Id);
+            panel.Tell($"验证通过，已保存，后台正在用新密钥重启。");
         }
 
         public void Say(FormattableString text) { note.Message = Lang.T(text); note.IsOpen = note.Message.Length > 0; }

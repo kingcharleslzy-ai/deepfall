@@ -586,8 +586,10 @@ namespace Deepfall
         {
             await System.Threading.Tasks.Task.Delay(2000);
             Say(ModelName == null ? $"已退出试用。选一家填好 Key，就能接着用。" : (FormattableString)$"已退出试用，现在用的是 {ModelName}。");
-            settings?.Say(notice!);
+            Tell(notice!);
         }
+        // To the settings window open now, which may not be the one that asked.
+        public void Tell(FormattableString text) => settings?.Say(text);
         // Without a host: nothing it said still holds, and speech it was to recognise is dropped.
         void Down() { CancelVoice(); State = new JObject(); speech = hostUp = false; phase = "off"; settings?.Refresh(); }
         public void CancelPrepare() => host.Cancel();
