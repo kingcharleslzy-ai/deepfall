@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { askTrial, checkRoutes, complaint, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, trial, unconnected, using, vendorOf, vendors, type Fault, type Left, type Thinking, type Vendor } from './model.ts'
+import { askTrial, checkRoutes, complaint, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, trial, unconnected, unread, using, vendorOf, vendors, type Fault, type Left, type Thinking, type Vendor } from './model.ts'
 import { installPanel, ownBuild } from './panel.ts'
 import { openPanelSession } from './session.ts'
 import { installControl, Unsent } from './control.ts'
@@ -277,7 +277,7 @@ export function apply(ctx: Context) {
       if (!cua || !ctx.get('cuaPrograms')) throw Error(tr('还没打开「自动电脑操作」，在 DSH 内置插件里开一下我才能动手。'))
       starting.add(agent)
       try {
-        if (!vendor) throw Error(tr(unconnected))
+        if (!vendor) throw Error(await nobody())
         // Teaching thinks as little as the model can: off, or its lowest level.
         const picked = request.text === 'teach' ? 'off' : (await settings.get()).thinking
         const [choice, permissions] = await Promise.all([prepare(ctx, agent, signal, vendor, picked), cua.systemStatus()])
@@ -360,7 +360,15 @@ export function apply(ctx: Context) {
   // Another model or thinking level: the open session is really closed first, then the choice is kept, then told. One that will
   // not settle keeps everything as it was. Whatever arrives meanwhile waits here, for the new session.
   let changing: Promise<boolean> | undefined, changes = 0
+  // A restart is on its way: nothing new begins, neither with what is about to go nor with what comes after it.
+  let restarting = false
   async function change(next: Parameters<typeof settings.set>[0], kept: string) {
+    // The one at work picked again, as when another was only looked at: kept, and its conversation goes on.
+    if (next.vendor && (await inUse())?.id === next.vendor) {
+      await settings.set(next)
+      await pushState()
+      return true
+    }
     changes++
     await end().catch(() => undefined)
     const closed = !session
@@ -418,7 +426,7 @@ export function apply(ctx: Context) {
       listening?.abort()
       if (action === 'voiceCancel') return
       const run = listening = new AbortController()
-      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await over() ?? await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : tr(unconnected)))
+      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, restarting ? tr('正在重启，等几秒再说一次。') : await over() ?? await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : nobody()))
       if (run.signal.aborted) return
       listening = undefined
       // Only the still-listening panel can accept and submit a final result.
@@ -483,12 +491,16 @@ export function apply(ctx: Context) {
     // Leaving the trial is one too: the panel has dropped its pass, which is given up here, and then nobody is picked.
     if (action === 'restart' || action === 'leave') {
       listening?.abort()
+      restarting = true
+      changes++
       await end().catch(() => undefined)
       if (action === 'leave') {
         await askTrial(ctx, 'DELETE')
         if ((await settings.get()).vendor === 'trial') await settings.set({ vendor: undefined })
       }
       panel.send({ type:'restart' })
+      // Still here by then: the restart did not go through.
+      setTimeout(() => { restarting = false }, 30_000)
       return
     }
     // Screen recording just turned on: one frame through DSH Computer Use, answered with a yes or no only.
@@ -523,7 +535,7 @@ export function apply(ctx: Context) {
       const access = !state.enabled ? tr('电脑操作组件还没准备好，稍等一下再试。') : lacking
         ? guided ? tr('照引导页上说的在系统设置里打开，打开后引导页会自动变绿。') : tr('还差「{权限}」：去系统设置的隐私与安全性里给 DSH Computer Use 打开，再点一次检查。', { 权限: lacking })
         : tr('辅助功能和屏幕录制都开好了，想用语音再给麦克风开个权限。')
-      const account = configured ? '' : '\n' + tr(unconnected)
+      const account = configured ? '' : '\n' + await nobody()
       panel.send({ type:(lacking || !configured) && !guided ? 'error' : 'reply', text:access + account })
       return
     }
@@ -534,7 +546,7 @@ export function apply(ctx: Context) {
     if (action === 'stop') listening?.abort()
     const stop = action === 'stop' || action === 'pause' || (action === 'submit' && stopping(text))
     if (action === 'submit' && !text?.trim()) return
-    if (action === 'submit' && !stop && !changed) return panel.send({ type:'unsent', text })
+    if (action === 'submit' && !stop && (!changed || restarting)) return panel.send({ type:'unsent', text })
     const revision = ++epoch
     // Nothing to stop: the panel's sent line is answered with the idle state.
     const stopped = () => panel.send({type:'status', phase:'off', detail:tr('随时开始'), stopped:true})
@@ -583,12 +595,18 @@ export function apply(ctx: Context) {
     && controller.status(session.agent).phase === 'ready'
   // Whose recognizer hears the user: the vendor in use, or DeepSeek's where the table says so; none without that one's key.
   const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor
+  // Why nobody is: the trial was picked and its pass is not there, what was picked could not be read, or no company is connected.
+  const nobody = async () => {
+    const { vendor: picked } = await settings.get()
+    return trial && picked === 'trial' ? complaint(trial, { fault: 'key' }) : tr(picked === '' ? unread : unconnected)
+  }
   // What the relay last said of the trial in use: its numbers, or the refusal that ends it.
-  let left: Left | Fault | undefined
+  let left: Left | Fault | undefined, rounds = 0, newest = 0
   const refresh = async () => {
     if (!trial || await inUse() !== trial) return
-    const said = await askTrial(ctx)
-    if (said) { left = said; await pushState() }
+    const round = ++rounds, said = await askTrial(ctx)
+    // Asked twice, the newer answer stays, whichever comes in last.
+    if (said && round > newest) { newest = round; left = said; await pushState() }
   }
   // Nothing new begins once the day's time is used up, until the relay's own midnight. What is under way is finished.
   const over = async () => {
@@ -607,12 +625,14 @@ export function apply(ctx: Context) {
     return { ...typeof now === 'object' && now, ...fault && { note:complaint(trial!, { fault }) } }
   }
   const pushState = async () => {
-    const { thinking } = await settings.get(), now = await inUse()
+    const { thinking, vendor: picked } = await settings.get(), now = await inUse()
+    // The trial's row: what is left of it, or that its pass is to be asked for again, once DSH's credentials can tell.
+    const row = now === trial ? left : !now && picked === 'trial' && ctx.get('credentials') ? 'key' : undefined
     const ready = await Promise.all(vendors.map(v => connected(ctx, v).catch(() => undefined)))
     // The version this host really loaded, so the panel can tell a stale plugin from its own build, and the
     // package's own skins folder: the built-in pet ships once, here, never inside the app.
     panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
-      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:now === trial && left ? trialState(left) : null } })
+      vendor:now?.id ?? (picked === '' ? '' : null), models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:row ? trialState(row) : null } })
   }
   const pushPermissions = async () => {
     const state = await ctx.get('cuaAccess')?.systemStatus().catch(() => undefined)

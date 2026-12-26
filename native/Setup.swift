@@ -116,12 +116,17 @@ final class Setup: ObservableObject {
         guard let wanted else { return }
         if vendor == wanted { self.wanted = nil }
         // Once per pick: a host that stays with another vendor is not asked again with each answer.
-        else if ready(wanted), told != wanted { told = wanted; emit("model", wanted) }
+        else if told != wanted { send(wanted) }
     }
-    func pick(_ maker: String) { told = nil; wanted = maker; tell() }
-    // The vendor on show, and Kimi's side of it.
+    // Every pick goes out, whatever the host last said: it may still be on its way to the one before, and the last one holds.
+    func pick(_ maker: String) { if maker != "trial" { forgo() }; told = nil; wanted = maker; send(maker) }
+    // Skipped, gone back or another company picked while a code is still being checked: a late yes changes nothing.
+    func forgo() { if checks["trial"] == .checking { asking["trial", default: 0] += 1; checks["trial"] = nil } }
+    // The trial also before the host has its pass: whoever was given one is on it, never on a key of their own meanwhile.
+    private func send(_ maker: String) { if ready(maker) || maker == "trial" && connected(maker) { told = maker; emit("model", maker) } }
+    // The vendor on show, and Kimi's side of it. Empty: the host could not read which was picked, so none is shown as picked.
     @Published var abroad = false
-    var maker: String { older ? "deepseek" : wanted ?? vendor ?? "deepseek" }
+    var maker: String { older ? "deepseek" : wanted ?? vendor ?? (host["trial"] is [String: Any] ? "trial" : "deepseek") }
     var shown: Vendor { Setup.vendors.first { $0.id == (maker == "kimi" && abroad ? "kimi-intl" : maker) } ?? Setup.vendors[0] }
     // The DeepSeek key counts only while it is in the keychain: the preference outlives a deleted one.
     func connected(_ maker: String) -> Bool { maker == "deepseek" && account == "daily" || Setup.vendors.contains { $0.maker == maker && saved.contains($0.id) } }
@@ -131,7 +136,7 @@ final class Setup: ObservableObject {
     var trialing: Bool { maker == "trial" && connected("trial") }
     // The vendor onboarding goes on with: the one on show, else the one in use, else the first of the user's own connected.
     var chosen: Vendor? {
-        ([maker, vendor].compactMap { $0 } + Setup.own.map(\.maker)).first(where: connected).flatMap { id in Setup.vendors.first { $0.id == id } }
+        maker.isEmpty ? nil : ([maker, vendor].compactMap { $0 } + Setup.own.map(\.maker)).first(where: connected).flatMap { id in Setup.vendors.first { $0.id == id } }
     }
     @Published var account = UserDefaults.standard.string(forKey: "onboarding.account") {
         didSet { UserDefaults.standard.set(account, forKey: "onboarding.account"); moved = true }
@@ -356,9 +361,9 @@ final class Setup: ObservableObject {
         guard let now = granted else { return tr("好了，直接用吧。") }
         return tr("好了，直接用吧。每天能用 {数} 小时，到 {日期}。", ["数": Int(count(now, "minutes_limit") / 60), "日期": Setup.day(now)])
     }
-    // The settings' line under the trial: why it stopped, or what is left.
+    // The settings' line under the trial: why it stopped, or what is left. A pass newer than the host is no reason to ask again.
     var remaining: String? {
-        guard vendor == "trial", let now = host["trial"] as? [String: Any] else { return nil }
+        guard vendor == "trial" || !fresh.contains("trial"), let now = host["trial"] as? [String: Any] else { return nil }
         if let why = now["note"] as? String ?? spent { return why }
         let m = Int(count(now, Date().timeIntervalSince1970 < count(now, "resets") ? "minutes" : "minutes_limit")), left = count(now, "left")
         let time = tr(m < 60 ? "{分} 分钟" : m % 60 == 0 ? "{时} 小时" : "{时} 小时 {分} 分", ["时": m / 60, "分": m % 60])

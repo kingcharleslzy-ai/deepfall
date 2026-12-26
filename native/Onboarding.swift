@@ -45,7 +45,7 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
     // The settings model, whose office card the optional office step drives; set in the host's panel, which shows that step.
     weak var office: Settings?
     var finished: () -> Void = {}
-    @Published var card: Card { didSet { OnboardingFlow.save(card); setup.watch(card == .permissions && window.isVisible) } }
+    @Published var card: Card { didSet { OnboardingFlow.save(card); setup.forgo(); setup.watch(card == .permissions && window.isVisible) } }
     @Published var busy = ""
     lazy var window: NSWindow = {
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: Onboarding.size),
@@ -67,6 +67,8 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
     }
     func show(from start: Card? = nil) {
         if let start { card = start }
+        // Closed while the background was being installed: that ended with the app, so it starts again.
+        if card == .account, setup.install == .idle { setup.startInstall() }
         Setup.present(window, size: Onboarding.size, center: &centre)
         setup.watch(card == .permissions)
     }
