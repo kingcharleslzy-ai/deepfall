@@ -42,7 +42,7 @@ namespace Deepfall
         // The invite code: its card on top of the first start's page, and the one in the key's place when the trial is picked.
         readonly Ui.Card invite, trialCard, keyCard;
         readonly TextBlock trialTitle = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap }, trialStatus = Small("");
-        readonly Ui.TextBox code;
+        readonly Ui.TextBox code, first;
         readonly Ui.Button trade, leave;
         // The check of a key or an invite code under way, and whose it is; one for all of these windows, as closing one or opening
         // another is no change of mind. Another maker picked, a skip, a deletion or a newer check ends it unsaved.
@@ -147,10 +147,11 @@ namespace Deepfall
             keyCard = new Ui.Card { Margin = new Thickness(0, 0, 0, 4), Content = Stack(
                 Header("API Key", null), makerAbout, Small("只存进 Windows 凭据管理器，不写文件"), sourceTrack, key,
                 Row(Act("验证并保存", async () => await SaveKey(), true), Act("删除密钥", DropKey), links)) };
-            (invite, _, _) = Invite(Header("有邀请码吗？", "有就填在这儿，直接用 GPT 6.2 Sol，不用自己申请 Key。"),
-                Act("没有，用自己的 Key", () => { Check(null); Say($""); invite!.Visibility = Visibility.Collapsed; welcome.Visibility = Visibility.Visible; }));
+            (invite, first, _) = Invite(Header("有邀请码吗？", "有就填在这儿，直接用 GPT 6.2 Sol，不用自己申请 Key。"),
+                Act("没有，用自己的 Key", () => { Check(null); Say($""); first!.Text = ""; invite!.Visibility = Visibility.Collapsed; welcome.Visibility = Visibility.Visible; }));
             leave = Act("退出试用", Leave);
             (trialCard, code, trade) = Invite(Stack(trialTitle, trialStatus), leave);
+            code.TextChanged += (_, __) => { if (code.Text.Length > 0) picked = drawn; };
             prepCard = Card(Ui.SymbolRegular.ArrowDownload24, "运行环境与后台", null,
                 Row(Act("取消", panel.CancelPrepare), Act("重试", panel.RestartHost)));
             ((StackPanel)prepCard.Header!).Children.Add(prepAbout);
@@ -270,9 +271,9 @@ namespace Deepfall
             var unread = Unread;
             if (m != drawn)
             {
-                // A key typed for one maker never goes to another.
+                // A key typed for one maker never goes to another, nor does a code stay behind.
                 drawn = m;
-                key.Password = "";
+                key.Password = code.Text = first.Text = "";
                 Say($"");
                 key.PlaceholderText = Lang.T($"粘贴 {m.Name} 的 Key（Ctrl+V）");
                 makerAbout.Text = Lang.Of(m.About);
@@ -329,7 +330,7 @@ namespace Deepfall
         // A place for an invite code, with what goes through the relay said beside it. Enter counts as the button.
         (Ui.Card card, Ui.TextBox code, Ui.Button start) Invite(UIElement head, Ui.Button other)
         {
-            var code = new Ui.TextBox { PlaceholderText = Lang.Of("邀请码"), Margin = new Thickness(0, 12, 0, 12) };
+            var code = new Ui.TextBox { PlaceholderText = Lang.Of("邀请码"), IsUndoEnabled = false, Margin = new Thickness(0, 12, 0, 12) };
             Ui.Button? start = null;
             start = Act("开始试用", async () => { start!.IsEnabled = false; try { await Redeem(code); } finally { start.IsEnabled = true; } }, true);
             code.KeyDown += (_, e) => { if (e.Key == Key.Enter && start.IsEnabled) start.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); };
