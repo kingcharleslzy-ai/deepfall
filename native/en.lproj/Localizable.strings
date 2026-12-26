@@ -157,7 +157,7 @@
 "自带一套专用后台，会话、设置互不影响。" = "It runs its own background service, in its own folder. Your API keys are kept in your Mac's keychain.";
 "你接手它正用的应用，它就让开" = "Step in, and it steps aside";
 "只在你操作它正在用的那个应用时才礼让，空闲几秒后接着做；要停就点小窗「停止」或说「停」。" = "Use the app it's working in and it waits, then picks back up a few seconds after you stop. To end the task, click Stop or say “stop.”";
-"截图、指令和说话的录音会发给你选的模型公司，其余都留在这台电脑上。" = "Screenshots, instructions, and voice recordings go to the AI company you pick. Everything else stays on this computer.";
+"截图、指令和说话的录音会发给你连上的模型公司，其余都留在这台电脑上。" = "Screenshots, instructions, and voice recordings go to the AI companies you connect. Everything else stays on this computer.";
 "连上模型" = "Connect a model";
 "Key 先免费验证一次，通过后才存进本机钥匙串。以后在设置里随时能换。" = "Your key gets a free check, then goes in your keychain. Change it any time in Settings.";
 "用哪家的模型" = "Pick a model";
