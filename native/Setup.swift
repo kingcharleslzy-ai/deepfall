@@ -116,9 +116,11 @@ final class Setup: ObservableObject {
         guard let wanted else { return }
         if vendor == wanted { self.wanted = nil }
         // Once per pick: a host that stays with another vendor is not asked again with each answer.
-        else if ready(wanted), told != wanted { told = wanted; emit("model", wanted) }
+        else if told != wanted { send(wanted) }
     }
-    func pick(_ maker: String) { told = nil; wanted = maker; tell() }
+    // Every pick goes out, whatever the host last said: it may still be on its way to the one before, and the last one holds.
+    func pick(_ maker: String) { told = nil; wanted = maker; send(maker) }
+    private func send(_ maker: String) { if ready(maker) { told = maker; emit("model", maker) } }
     // The vendor on show, and Kimi's side of it.
     @Published var abroad = false
     var maker: String { older ? "deepseek" : wanted ?? vendor ?? "deepseek" }

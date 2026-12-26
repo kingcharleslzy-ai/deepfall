@@ -361,6 +361,12 @@ export function apply(ctx: Context) {
   // not settle keeps everything as it was. Whatever arrives meanwhile waits here, for the new session.
   let changing: Promise<boolean> | undefined, changes = 0
   async function change(next: Parameters<typeof settings.set>[0], kept: string) {
+    // The one at work picked again, as when another was only looked at: kept, and its conversation goes on.
+    if (next.vendor && (await inUse())?.id === next.vendor) {
+      await settings.set(next)
+      await pushState()
+      return true
+    }
     changes++
     await end().catch(() => undefined)
     const closed = !session
