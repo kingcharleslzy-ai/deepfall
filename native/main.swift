@@ -179,7 +179,7 @@ final class Voice {
 }
 
 // SoundAnalysis classifies speech locally. Keep only a short lead-in while
-// waiting, and hand complete utterances to the existing DeepSeek transcriber.
+// waiting, and hand complete utterances to the host's transcriber.
 final class SpeechGate: NSObject, SNResultsObserving {
     private let analyzer = SNAudioStreamAnalyzer(format: Voice.format)
     private let work = DispatchQueue(label: "app.deepfall.speech")
@@ -1546,7 +1546,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             }
         case "animations": animations = data["on"] as? Bool; return
         case "state":
-            settings.host = data
+            onboarding.setup.host = data
             // The plugin's own skins folder; the same one sent again changes nothing.
             if let dir = data["skinsDir"] as? String, dir != skinsDir { skinsDir = dir; dress() }
             // The upgraded host reports the plugin it really loaded: only a match is a finished upgrade.

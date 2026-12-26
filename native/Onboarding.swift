@@ -23,12 +23,12 @@ enum OnboardingFlow {
         return bridged ? saved : min(saved, .account)
     }
     static func save(_ card: Card) { UserDefaults.standard.set(card.rawValue, forKey: "onboarding.card") }
-    // Two gates nothing skips: DeepSeek connected with the host installed, then
+    // Two gates nothing skips: a model of any company connected with the host installed, then
     // accessibility and screen recording. The microphone stays optional.
     static func gate(_ card: Card, _ s: Setup) -> String? {
         switch card {
         case .account:
-            if s.account == nil { return "先连接 DeepSeek" }
+            if s.chosen == nil { return "先连上一家模型" }
             if case .failed = s.install { return "后台没装好，点“重试”" }
             return s.install == .done ? nil : "后台还在安装，请稍候"
         case .permissions: return s.accessibility && s.screenRecording ? nil : "先开启辅助功能和屏幕录制"
@@ -71,6 +71,8 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
 
     func next() {
         guard OnboardingFlow.gate(card, setup) == nil, busy.isEmpty else { return }
+        // Kept for the host about to start; a running one hears it now.
+        if card == .account, let v = setup.chosen { setup.pick(v.id) }
         switch card {
         case .welcome: setup.startInstall(); card = .account
         case .account where !setup.registered:
@@ -372,7 +374,7 @@ struct OnboardingView: View {
                     Button("返回") { flow.back() }.keyboardShortcut(.cancelAction)
                 }
                 Spacer()
-                Text(flow.busy.isEmpty ? OnboardingFlow.gate(flow.card, setup) ?? "" : flow.busy)
+                Text(flow.busy.isEmpty ? OnboardingFlow.gate(flow.card, setup) ?? instead : flow.busy)
                     .font(.callout).foregroundStyle(.secondary)
                 if flow.card < .office {
                     Button(flow.card == .welcome ? "开始设置" : "继续") { flow.next() }
@@ -385,6 +387,11 @@ struct OnboardingView: View {
         .frame(width: Onboarding.size.width, height: Onboarding.size.height)
     }
 
+    // Going on from a company without a key says whose model gets the screenshots.
+    var instead: String {
+        guard flow.card == .account, let v = setup.chosen, v.id != setup.maker else { return "" }
+        return "\(setup.shown.name) 还没连上，先用 \(v.name)"
+    }
     func title(_ text: String, _ sub: String) -> some View {
         VStack(spacing: 6) {
             Text(text).font(.system(size: 24, weight: .semibold))
@@ -405,7 +412,7 @@ struct OnboardingView: View {
                 point("square.on.square.dashed", "独立隔离，不碰你的日常 DSH", "自带一套专用后台，会话、设置互不影响。")
                 point("hand.raised", "你接手它正用的应用，它就让开", "只在你操作它正在用的那个应用时才礼让，空闲几秒后接着做；要停就点小窗「停止」或说「停」。")
             }.frame(maxWidth: 420, alignment: .leading)
-            Text("截图和指令会发给 DeepSeek，其余都留在这台 Mac 上。").font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+            Text("截图和指令只发给你选的那家模型，其余都留在这台电脑上。").font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
         }
     }
     func point(_ icon: String, _ head: String, _ body: String) -> some View {
@@ -416,9 +423,18 @@ struct OnboardingView: View {
     }
 
     var account: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            title("连接 DeepSeek", "选一种账号来源。Key 先免费验证一次，通过后才存进本机钥匙串。").frame(maxWidth: .infinity)
-            if setup.dailyLogin {
+        let v = setup.shown, key = setup.key(v), own = v.id == "deepseek"
+        return VStack(alignment: .leading, spacing: 14) {
+            title("连上模型", "Key 先免费验证一次，通过后才存进本机钥匙串。以后在设置里随时能换。").frame(maxWidth: .infinity)
+            if !setup.older {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker("用哪家的模型", selection: Binding(get: { setup.maker }, set: { setup.pick($0) })) {
+                        ForEach(Setup.vendors.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
+                    }.pickerStyle(.segmented)
+                    Text(v.about).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if own, setup.dailyLogin {
                 choice(selected: setup.account == "daily") {
                     Image(systemName: "person.crop.circle.badge.checkmark").font(.title2).foregroundStyle(whaleBlue)
                     VStack(alignment: .leading, spacing: 2) {
@@ -428,32 +444,29 @@ struct OnboardingView: View {
                     Spacer()
                     Button(setup.account == "daily" ? "已选用" : "一键复用日常 DSH 登录") {
                         setup.account = "daily"
-                        if case .rejected = setup.key { setup.key = .none }
+                        if case .rejected = key { setup.checks[v.id] = nil }
                     }
                         .disabled(setup.account == "daily")
                 }
             }
-            choice(selected: setup.account == "key") {
+            choice(selected: own ? setup.account == "key" : setup.saved.contains(v.id)) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text(setup.key == .saved ? "DeepSeek API Key 已存入钥匙串" : "使用 DeepSeek API Key").font(.headline)
+                        Text(setup.saved.contains(v.id) ? "\(v.name) API Key 已存入钥匙串" : "使用 \(v.name) API Key").font(.headline)
                         Spacer()
-                        Link("去平台拿 Key", destination: URL(string: "https://platform.deepseek.com/api_keys")!).font(.callout)
+                        VendorLinks(vendor: v)
                     }
+                    if v.maker == "kimi" { KimiSide(setup: setup) }
                     HStack {
-                        SecureField(setup.key == .saved ? "如需更换，粘贴新的 Key（⌘V）" : "粘贴 sk- 开头的 Key（⌘V）", text: $keyText)
-                            .textFieldStyle(.roundedBorder).onSubmit { setup.verify(keyText) }
-                        Button("验证并保存") { setup.verify(keyText) }.disabled(keyText.isEmpty || setup.key == .checking)
-                        if setup.key == .saved && setup.account != "key" { Button("改用它") { setup.account = "key" } }
+                        SecureField(setup.saved.contains(v.id) ? "如需更换，粘贴新的 Key（⌘V）" : "粘贴 \(v.name) 的 Key（⌘V）", text: $keyText)
+                            .textFieldStyle(.roundedBorder).onSubmit { setup.verify(keyText, v) }
+                        Button("验证并保存") { setup.verify(keyText, v) }.disabled(keyText.isEmpty || key == .checking)
+                        if own, key == .saved && setup.account != "key" { Button("改用它") { setup.account = "key" } }
                     }
-                    switch setup.key {
-                    case .checking: Label("正在向 DeepSeek 验证…", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
-                    case .saved: Label("可以使用", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
-                    case .rejected(let why): Label(why, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
-                    case .none: EmptyView()
-                    }
+                    KeyLine(key: key, company: v.company, saved: "可以使用")
                 }
             }
+            .onChange(of: v.id) { keyText = "" }
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 6) {
                 switch setup.install {
