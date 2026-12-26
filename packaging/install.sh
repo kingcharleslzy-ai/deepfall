@@ -233,7 +233,7 @@ codesign --verify --deep --strict "$apps/Deepfall.app" 2>/dev/null || fail "Deep
 "$pkg/bin/deepfall" install
 "$pkg/bin/deepfall" start
 prune
-say "安装完成。也可以双击“应用程序”里的 Deepfall 呼出小窗；首次使用请在顶部菜单栏点“检查系统授权”。" \
+say "安装完成。也可以双击“应用程序”里的 Deepfall 呼出小窗；首次使用请点顶部菜单栏的 Deepfall 图标，在“设置… › 系统权限”里把没开的打开。" \
   "All set. You can also open Deepfall from your Applications folder. The first time, open Settings › Permissions from its menu bar icon and allow what's off."
 }
 main "$@"
