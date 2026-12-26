@@ -25,7 +25,7 @@ enum Quick {
     static func stopping(_ s: String) -> Bool { strip(s, "。！!.?？").lowercased().range(of: "^(?:(停|停止|停下|别动|取消)(?:\\s+\\1){0,2}|(?:please[\\s,.!]+)?(stop(?:\\s+(?:it|that|now))?|cancel(?:\\s+(?:it|that))?|abort|halt|never\\s?mind)(?:[\\s,.!]+(?:please|\\2)){0,3})$", options: .regularExpression) != nil }
     // "记住…" or "remember …": the rest of the line is a note for the notebook.
     static func noted(_ s: String) -> String? {
-        s.range(of: "^(?:记住|remember(?:\\s+that)?(?=[\\s:：,，]))", options: [.regularExpression, .caseInsensitive])
+        s.range(of: "^(?:记住|(?:please,?\\s+)?remember(?:\\s+that)?(?=[\\s:：,，]))", options: [.regularExpression, .caseInsensitive])
             .map { String(s[$0.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "：:，, ")) }
     }
     // Limits are by width, one for a Latin letter and two for a Chinese character, and said in the characters of either language.
@@ -63,7 +63,7 @@ enum Quick {
     }
     // Passwords, codes, keys and tokens (as the plugin's src/memo.ts): refused whole, never shown or kept.
     static let secrets = ["(?<![A-Za-z0-9_])(?:sk|pk|rk|ghp|gho|ghs|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{12,}", "-----BEGIN [A-Z ]*PRIVATE KEY-----",
-        "(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.", "(?i)(?:密码|口令|密钥|验证码|password|passwd|passcode|passphrase|secret|token|api[ _-]?key|\\bpin\\b|(?:access|security|verification) code)(?:\\s+(?:for|to|of)\\s[^:：=\\n]{1,40}?)?\\s*(?:是|为|:|：|=|\\bis\\b)\\s*\\S{4,}",
+        "(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.", "(?i)(?:密码|口令|密钥|验证码|password|passwd|passcode|passphrase|secret|token|api[ _-]?key|\\bpin\\b|(?:access|security|verification) code)(?:\\s+(?:for|to|of)\\s[^:：=\\n]{1,40}?)?\\s*(?:是|为|:|：|=|\\bis\\b)[\\s:：=]*(?:\\S{4,}|\\d(?:[\\s-]{0,3}\\d){3,})",
         "(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*\\d)[A-Za-z0-9+/_-]{24,}"]
     static func secretLike(_ s: String) -> Bool { secrets.contains { s.range(of: $0, options: .regularExpression) != nil } }
     static func lines(_ text: String) -> [String] {

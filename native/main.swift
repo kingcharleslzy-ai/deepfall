@@ -1390,8 +1390,11 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             return true
         }
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard free, !line.contains("\n"), let item = Quick.noted(line).flatMap({ Quick.lines($0).first }) else { return false }
-        if Quick.secretLike(item) || memo.contains(item) { clearBox(input.string == text); say(memo.contains(item) ? tr("已经记过了") : tr("这条像密码或密钥，我不记")); return true }
+        guard let rest = Quick.noted(line), let item = Quick.lines(rest).first else { return false }
+        // What looks like a password is neither kept nor sent, whatever is going on: while a task runs, the line would go to the model.
+        let secret = Quick.secretLike(rest)
+        guard secret || free && !line.contains("\n") else { return false }
+        if secret || memo.contains(item) { clearBox(input.string == text); say(memo.contains(item) ? tr("已经记过了") : tr("这条像密码或密钥，我不记")); return true }
         card = Slip(tr("记到小本子：「{内容}」", ["内容": item]), [(tr("存进小本子"), { self.clearBox(self.input.string == text); self.saveMemo(self.memo + [item], undo: self.memo) }), (tr("当普通任务发送"), send), (tr("取消"), {})])
         return true
     }

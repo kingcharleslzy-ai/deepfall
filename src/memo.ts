@@ -15,7 +15,7 @@ export const width = (s: string) => [...graphemes.segment(s)].reduce((n, g) => n
 const tidy = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim()
 // Passwords, codes, keys and tokens are refused whole: never stored, echoed or kept in history.
 const secrets = [/\b(?:sk|pk|rk|ghp|gho|ghs|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{12,}/u, /-----BEGIN [A-Z ]*PRIVATE KEY-----/u,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./u, /(?:密码|口令|密钥|验证码|password|passwd|passcode|passphrase|secret|token|api[ _-]?key|\bpin\b|(?:access|security|verification) code)(?:\s+(?:for|to|of)\s[^:：=\n]{1,40}?)?\s*(?:是|为|:|：|=|\bis\b)\s*\S{4,}/iu,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./u, /(?:密码|口令|密钥|验证码|password|passwd|passcode|passphrase|secret|token|api[ _-]?key|\bpin\b|(?:access|security|verification) code)(?:\s+(?:for|to|of)\s[^:：=\n]{1,40}?)?\s*(?:是|为|:|：|=|\bis\b)[\s:：=]*(?:\S{4,}|\d(?:[\s-]{0,3}\d){3,})/iu,
   /(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*\d)[A-Za-z0-9+/_-]{24,}/u]
 export const secretLike = (s: string) => secrets.some(r => r.test(s))
 
