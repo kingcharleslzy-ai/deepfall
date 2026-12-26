@@ -3,7 +3,7 @@ import type { ContentBlock, LlmFailure, MessageId, ReasoningEffortId, RequestMes
 import type {} from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { randomUUID } from 'node:crypto'
-import { baseOf, complaint, customVendor, dialects, faultOf, profileOf, type Dialect } from './model.ts'
+import { baseOf, complaint, customVendor, dialects, faultOf, profileOf, straight, type Dialect } from './model.ts'
 import { tr } from './lang.ts'
 
 // The user's own address is tried before it is kept, over DSH's own client, the way a task will use it: the model has to call
@@ -15,17 +15,20 @@ const request: RequestMessage = { role: 'user', content: [{ type: 'text', text: 
 const longest = 120_000
 
 // How far a try got. The further one tells the user more, when neither interface works.
-const steps = ['odd', 'path', 'model', 'tools', 'image'] as const
+const steps = ['odd', 'path', 'moved', 'model', 'tools', 'image'] as const
 type Miss = { step: typeof steps[number], status?: number }
 const lines: Record<Miss['step'], string> = {
   odd: '{地址} 回了个错误（{码}），这个型号暂时用不了。',
   path: '{地址} 上没找到兼容 OpenAI 的接口。地址一般以 /v1 结尾，照服务商写的填。',
+  moved: '{地址} 把请求转去了别的地址，直接填最后那个地址。',
   model: '{地址} 上没有“{型号}”这个型号，照服务商写的一字不差地填。',
   tools: '“{型号}”不会调工具，动不了手，换个支持工具调用的型号。',
   image: '“{型号}”看不了图。我要看着屏幕干活，换个能看图的型号。',
 }
 // Which step a refusal belongs to, in the words servers use for it.
 function missOf({ message, code, status }: LlmFailure): Miss {
+  // DSH passes a status on from 400 up; below that it only stands at the head of the message.
+  if (/^(?:\S+ API error \()?3\d\d\b/.test(message)) return { step: 'moved' }
   if (/\btools?\b|function.?call/i.test(message)) return { step: 'tools' }
   if (/model_not_found|no available channel|\bmodel\b.*(?:not.{0,12}(?:found|exist|available|supported|valid)|no such|unknown|invalid)|(?:no such|unknown|invalid) model|模型.*(?:不存在|未找到|无效)/is.test(message)) return { step: 'model' }
   // A web page answers with a success and none of the interface's events.
@@ -44,9 +47,11 @@ export async function tryCustom(ctx: Context, typed: { url: string, model: strin
   if (!adapter || !attachments) return { error: tr('后台还没准备好，等几秒再试。') }
   const { url, only } = base, limit = AbortSignal.any([signal, AbortSignal.timeout(longest)])
   const attachment = await attachments.saveImage({ data: Buffer.from(picture, 'base64'), mediaType: 'image/png' })
-  let best: Miss = { step: 'odd' }
+  straight.add(url)
+  let best: Miss = { step: 'odd' }, blind: string | undefined
   for (const dialect of Object.keys(dialects) as Dialect[]) {
-    if (only && dialects[dialect].api !== dialects[only].api) continue
+    const { api } = dialects[dialect]
+    if (only && api !== dialects[only].api || api === blind) continue
     // Its own name each time: two tries never share a key, and none is the route tasks use.
     const provider = 'deepfall-try-' + randomUUID(), vendor = customVendor(dialect, url, model, provider)
     const row = adapter.register(provider, { ...profileOf(vendor, url), headers: { authorization: 'Bearer ' + key } })
@@ -65,19 +70,23 @@ export async function tryCustom(ctx: Context, typed: { url: string, model: strin
     try {
       const first = await ask([request]), call = first.content.find(b => b.type === 'tool-call')
       step = 'tools'
-      if (call) {
+      if (call?.name === 'look') {
         step = 'image'
         const callId = brandString<ToolCallId>(call.id)
         const seen: RequestMessage = { role: 'tool', id: brandString<MessageId>(randomUUID()), toolCallId: callId, source: { kind: 'tool', callId }, content: [{ type: 'text', text: 'The picture:' }, { type: 'image', attachment }] }
-        // A small model may misread once.
-        for (let i = 0; i < 2; i++) if (JSON.stringify((await ask([request, first, seen])).content.filter(b => b.type !== 'reasoning')).replace(/[\s,.*_]/g, '').includes(number)) return { route: `${dialect} ${url} ${model}` }
-        // It takes pictures and does not read them: the other interface has the same model.
-        return { error: tr(lines.image, { 型号: model }) }
+        // A small model may misread once. The number may come spaced out, but not inside a longer one.
+        for (let i = 0; i < 2; i++) {
+          const said = (await ask([request, first, seen])).content.map(b => b.type === 'text' ? b.text : '').join('\n').replace(/(?<=\d)[ ,.*_]+(?=\d)/g, '')
+          if (said.match(/\d+/g)?.includes(number)) return { route: `${dialect} ${url} ${model}` }
+        }
+        // It takes pictures and does not read them: a server may still hand them on over its other interface.
+        blind = api
       }
       if (steps.indexOf(step) > steps.indexOf(best.step)) best = { step }
     } catch (error) {
       if (signal.aborted) return { error: '' }
       const failure = limit.aborted ? { message: '', code: 'TIMEOUT' as const } : error as LlmFailure, { fault, wait } = faultOf(failure)
+      if (best.step === 'image') continue
       if (fault === 'away') return { error: tr('打不开 {地址}，看看地址有没有写错、那边有没有开着。', { 地址: vendor.company }) }
       // Neither interface would answer these differently.
       if (fault && fault !== 'size' && (fault !== 'quiet' || limit.aborted)) return { error: complaint(vendor, { fault, wait }) }

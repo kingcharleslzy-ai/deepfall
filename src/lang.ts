@@ -161,6 +161,7 @@ const english: Record<string, string> = {
   '没试成，再试一次。': "The test didn't finish. Try again.",
   '打不开 {地址}，看看地址有没有写错、那边有没有开着。': "Can't open {地址}. Check the address, and that the server is running.",
   '{地址} 上没找到兼容 OpenAI 的接口。地址一般以 /v1 结尾，照服务商写的填。': "There's no OpenAI-compatible API at {地址}. The address usually ends in /v1. Copy it from your provider.",
+  '{地址} 把请求转去了别的地址，直接填最后那个地址。': '{地址} sends requests on to another address. Enter that final address instead.',
   '{地址} 上没有“{型号}”这个型号，照服务商写的一字不差地填。': '{地址} has no model called "{型号}". Copy the name exactly as your provider writes it.',
   '“{型号}”不会调工具，动不了手，换个支持工具调用的型号。': '"{型号}" can\'t call tools, so it can\'t do anything on your computer. Pick a model with tool calling.',
   '“{型号}”看不了图。我要看着屏幕干活，换个能看图的型号。': '"{型号}" can\'t read images, and I need to see the screen. Pick a model that takes images.',

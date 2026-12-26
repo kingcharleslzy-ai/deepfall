@@ -479,7 +479,8 @@ export function apply(ctx: Context) {
     // A new thinking level applies from a fresh session, never mid-conversation.
     // Another vendor, the same way; one without a key yet is kept and takes over once it has one.
     if (action === 'thinking' || action === 'model') {
-      if (action === 'thinking' ? !isThinking(text) : !vendors.some(v => v.id === text)) return
+      // The user's own address is kept as the pick also before it is there: one that then cannot be read leaves nobody in use, not the one before.
+      if (action === 'thinking' ? !isThinking(text) : text !== 'custom' && !vendors.some(v => v.id === text)) return
       // What is being heard was said to the vendor before.
       if (action === 'model') listening?.abort()
       const taken = action === 'thinking' ? change({ thinking: text as Thinking }, '手上这件还没停稳，思考等级没换。看下窗口，再点一次停止，停稳了再换。')

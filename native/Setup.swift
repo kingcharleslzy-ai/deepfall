@@ -130,8 +130,8 @@ final class Setup: ObservableObject {
     // Skipped, gone back or another company picked while a code is still being checked: a late yes changes nothing.
     func forgo() { if checks["trial"] == .checking { asking["trial", default: 0] += 1; checks["trial"] = nil } }
     func untry() { if trying != nil { trying = nil; checks["custom"] = nil } }
-    // The trial also before the host has its pass: whoever was given one is on it, never on a key of their own meanwhile.
-    private func send(_ maker: String) { if ready(maker) || maker == "trial" && connected(maker) { told = maker; emit("model", maker) } }
+    // The trial also before the host has its pass, and the user's own address: whoever has one is on it, never on another key meanwhile.
+    private func send(_ maker: String) { if ready(maker) || ["trial", "custom"].contains(maker) && connected(maker) { told = maker; emit("model", maker) } }
     // The vendor on show, and Kimi's side of it. Empty: the host could not read which was picked, so none is shown as picked.
     @Published var abroad = false
     var maker: String { older ? "deepseek" : wanted ?? vendor ?? (host["trial"] is [String: Any] ? "trial" : "deepseek") }

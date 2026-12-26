@@ -89,11 +89,13 @@ for (const [net, bits] of [['127.0.0.0', 8], ['10.0.0.0', 8], ['172.16.0.0', 12]
 for (const [net, bits] of [['::1', 128], ['fc00::', 7], ['fe80::', 10]] as const) near.addSubnet(net, bits, 'ipv6')
 // The base address of what was typed, with the interface it names, if any; 'http' or 'address' for one that is not taken.
 export function baseOf(typed: string): { url: string, only?: 'chat' | 'responses' } | 'http' | 'address' {
-  const text = typed.trim(), bare = !/^[a-z][a-z\d+.-]*:\/\//i.test(text), url = URL.parse(bare ? 'https://' + text : text)
+  const text = typed.trim(), bare = !/^[a-z][a-z\d+.-]*:\/\//i.test(text)
+  let url = URL.parse(bare ? 'https://' + text : text)
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return 'address'
-  const host = url.hostname.replace(/^\[|\]$/g, ''), family = isIP(host)
+  const host = url.hostname.replace(/^\[|\]$|\.$/g, ''), family = isIP(host)
   const local = family ? near.check(host, family === 6 ? 'ipv6' : 'ipv4') : /^(?:.+\.)?localhost$|\.local$/.test(host)
-  if (bare && local) url.protocol = 'http:'
+  // Read again, not switched over: a port of 443 is dropped as https' own.
+  if (bare && local) url = new URL('http://' + text)
   if (url.protocol === 'http:' && !local) return 'http'
   const [, path, end] = /^(.*?)\/*(?:\/(chat\/completions|responses))?\/*$/.exec(url.pathname)!
   return { url: url.origin + (path || '/v1'), ...end && { only: end === 'responses' ? 'responses' : 'chat' } }
@@ -214,9 +216,18 @@ export function checkRoutes(ctx: Context, selection: Readonly<ModelSelection>) {
   if (!found) throw Error(tr('当前环境没有启用这家的官方模型服务。'))
 }
 
-// The last check, on the call DSH is about to send: a route registered here goes to its own official address or nowhere.
+// The last check, on the call DSH is about to send: a route registered here goes to its own official address or nowhere. The
+// user's own address is no more than the one typed: a redirect from it is an answer like any other, never followed with the
+// screenshots in hand. Neither DSH nor its client has a setting for that.
+export const straight = new Set<string>(custom ? [custom.routes[0]!.url] : [])
 export function guardAddress(ctx: Context) {
   ctx.effect(() => () => registered.clear(), 'deepfall: forget model routes')
+  const send = globalThis.fetch
+  globalThis.fetch = (to, init) => {
+    const url = to instanceof Request ? to.url : String(to)
+    return send(to, [...straight].some(base => url.startsWith(base + '/')) ? { ...init, redirect: 'manual' } : init)
+  }
+  ctx.effect(() => () => { globalThis.fetch = send }, 'deepfall: follow redirects again')
   ctx.on('llm-pi-ai/request-headers', (request, _headers, next) => {
     const url = registered.get(request.provider)?.url
     if (url && (origin(request.baseURL) !== origin(url) || !vendorOf(request))) throw Error(tr('模型地址不是官方的，没有发出请求。'))

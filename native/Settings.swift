@@ -722,7 +722,8 @@ struct KeyField: View {
         Button(button) { setup.verify(text, vendor, then: done) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
     }
 }
-// The three things an address of the user's own takes. The key goes with this view and with its window, as in KeyField.
+// The three things an address of the user's own takes. The key goes with this view and with its window, as in KeyField, and
+// once tried, with its address. Typing on ends a try of what was there before.
 struct AddressFields: View {
     @ObservedObject var setup: Setup
     let given: Bool, done: () -> Void
@@ -730,19 +731,23 @@ struct AddressFields: View {
     @State private var url = ""
     @State private var model = ""
     @State private var key = ""
+    @State private var sent: String?
     private var same: Bool { given && setup.address?.url == url.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var ready: Bool { !url.isEmpty && !model.isEmpty && setup.checks["custom"] != .checking }
     var body: some View {
         Group {
-            LabeledContent(tr("接口地址")) { TextField("", text: $url, prompt: Text(verbatim: "https://api.example.com/v1")).labelsHidden() }
-            LabeledContent(tr("型号名")) { TextField("", text: $model, prompt: Text(tr("照服务商写的填"))).labelsHidden() }
-            LabeledContent("Key") { SecureField("", text: $key, prompt: Text(same ? tr("已存，不换就留空") : tr("换地址要重填；自己电脑上的可以不填"))).labelsHidden() }
+            LabeledContent(tr("接口地址")) { TextField("", text: typed($url) { if let last = sent, last != $0 { (key, sent) = ("", nil) } }, prompt: Text(verbatim: "https://api.example.com/v1")).labelsHidden() }
+            LabeledContent(tr("型号名")) { TextField("", text: typed($model), prompt: Text(tr("照服务商写的填"))).labelsHidden() }
+            LabeledContent("Key") { SecureField("", text: typed($key), prompt: Text(same ? tr("已存，不换就留空") : tr("换地址要重填；自己电脑上的可以不填"))).labelsHidden() }
             HStack { Spacer(); Button(tr("试连并保存"), action: test).disabled(!ready) }
         }.textFieldStyle(.roundedBorder).autocorrectionDisabled().onSubmit(test)
             .onAppear { if let now = setup.address { (url, model) = now } }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)) { _ in key = "" }
     }
-    private func test() { if ready { setup.test(url, model, key, then: done) } }
+    private func typed(_ field: Binding<String>, _ then: @escaping (String) -> Void = { _ in }) -> Binding<String> {
+        Binding(get: { field.wrappedValue }, set: { if $0 != field.wrappedValue { field.wrappedValue = $0; setup.untry(); then($0.trimmingCharacters(in: .whitespacesAndNewlines)) } })
+    }
+    private func test() { if ready { sent = url.trimmingCharacters(in: .whitespacesAndNewlines); setup.test(url, model, key, then: done) } }
 }
 struct KimiSide: View {
     @ObservedObject var setup: Setup

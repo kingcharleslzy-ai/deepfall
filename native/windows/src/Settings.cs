@@ -50,6 +50,7 @@ namespace Deepfall
         readonly Ui.PasswordBox secret = new Ui.PasswordBox();
         readonly Ui.Button remove;
         (string? url, string? model) filled;
+        string? sent;
         bool customizable = Maker.Custom.Stored;
         // The check of a key or an invite code under way, and whose it is; one for all of these windows, as closing one or opening
         // another is no change of mind. Another maker picked, a skip, a deletion or a newer check ends it unsaved.
@@ -163,9 +164,11 @@ namespace Deepfall
                 Small("型号要能看图、会调工具。试连会真发几个很小的请求。通了才存进 Windows 凭据管理器，然后自动重启后台，当前对话会结束。"),
                 Field("接口地址", url), Field("型号名", model), Field("API Key", secret), tryRow) };
             // As with a key: half typed, it keeps its card on screen.
-            url.TextChanged += (_, __) => { if (!filling) picked = drawn; Hint(); };
-            model.TextChanged += (_, __) => { if (!filling) picked = drawn; };
-            secret.PasswordChanged += (_, __) => { if (secret.Password.Length > 0) picked = drawn; };
+            // Typing on ends a try of what was there before; a key once tried goes with its address.
+            void Typed() { picked = drawn; if (checking == Maker.Custom) { Check(null); Say($""); } }
+            url.TextChanged += (_, __) => { if (!filling) { Typed(); if (sent != null && sent != url.Text.Trim()) (secret.Password, sent) = ("", null); } Hint(); };
+            model.TextChanged += (_, __) => { if (!filling) Typed(); };
+            secret.PasswordChanged += (_, __) => { if (secret.Password.Length > 0) Typed(); };
             foreach (var box in new Control[] { url, model, secret }) box.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = Try(); };
             (trialCard, code, trade) = Invite(Stack(trialTitle, trialStatus), leave);
             code.TextChanged += (_, __) => { if (code.Text.Length > 0) picked = drawn; };
@@ -406,7 +409,7 @@ namespace Deepfall
             var mine = Check(null);
             if (at.Length == 0 || name.Length == 0) { Say($"先填接口地址和型号名。"); return; }
             if (value.Length == 0 && Maker.Kept() is { } kept && kept.url == at && kept.key != "none") value = kept.key;
-            checking = Maker.Custom;
+            (checking, sent) = (Maker.Custom, at);
             Say($"正在试连，最多等两分钟…");
             var said = await panel.Try(at, name, value);
             if (mine != asking) return;
