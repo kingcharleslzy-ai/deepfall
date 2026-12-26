@@ -32,7 +32,7 @@ export const name = 'flash-control'
 export const inject = ['agents', 'tools', 'systemPrompt', 'llm']
 
 // Freefall 736c837, src/freefall/audio/utterance.py. Only the explicit control input is eligible.
-const stopPhrase = /^(停|停止|停下|别动|取消)(?:\s+\1){0,2}$/u
+const stopPhrase = /^(?:(停|停止|停下|别动|取消)(?:\s+\1){0,2}|(?:please\s+)?(stop(?:\s+(?:it|that|now))?|cancel(?:\s+(?:it|that))?|abort|halt|never\s?mind)(?:[\s,.!]+\2){0,2})$/iu
 const stopping = (text?: string) => stopPhrase.test((text ?? '').normalize('NFKC').trim().replace(/[。！!.?？]+$/u, ''))
 type Action = 'submit' | 'start' | 'stop' | 'pause' | 'redirect' | 'resume' | 'disable'
 type Input = { action: Action; text?: string; at?: number; only?: boolean }

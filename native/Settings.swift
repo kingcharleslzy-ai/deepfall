@@ -509,7 +509,7 @@ struct SettingsView: View {
             TextField("名字", text: $model.draft.name, prompt: Text("1～12 个字，如：周报"))
             TextField("指令", text: $model.draft.text, prompt: Text("要发的话；{填空} 发之前问你，{剪贴板} 粘贴并预览"), axis: .vertical).lineLimit(2...5)
             let slots = Quick.slots(model.draft.text)
-            if !slots.isEmpty { caption("发之前会问：" + slots.map { $0 == Quick.clip ? "剪贴板（粘贴并预览）" : $0 }.joined(separator: "、")) }
+            if !slots.isEmpty { caption(tr("发之前会问：{填空}", ["填空": slots.map { Quick.isClip($0) ? tr("剪贴板（粘贴并预览）") : $0 }.joined(separator: tr("、"))])) }
             HStack {
                 caption(model.actNote).foregroundStyle(.orange)
                 Spacer()
@@ -523,11 +523,11 @@ struct SettingsView: View {
         Section {
             TextEditor(text: Binding(get: { text }, set: { model.memoText = $0; model.app.render() })).font(.body).frame(height: 190)
             HStack {
-                caption("已用 \(Quick.lines(text).reduce(0) { $0 + $1.count })／400 字 · 每行一条，最多 12 条、每条 60 字")
+                caption(tr("已用 {数量}／400 字 · 每行一条，最多 12 条、每条 60 字", ["数量": Quick.count(Quick.lines(text).reduce(0) { $0 + Quick.width($1) })]))
                 Spacer()
-                Button("全部清空") { model.memoText = ""; model.app.saveMemo([], draft: "") }.disabled(model.app.memoSaving != nil)
-                Button("放弃修改") { model.memoText = nil; model.memoNote = ""; model.app.render() }.disabled(model.memoText == nil)
-                Button("保存") { model.app.saveMemo(Quick.lines(text), draft: text) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(model.app.memoSaving != nil)
+                Button(tr("全部清空")) { model.memoText = ""; model.app.saveMemo([], draft: "") }.disabled(model.app.memoSaving != nil)
+                Button(tr("放弃修改")) { model.memoText = nil; model.memoNote = ""; model.app.render() }.disabled(model.memoText == nil)
+                Button(tr("保存")) { model.app.saveMemo(Quick.lines(text), draft: text) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(model.app.memoSaving != nil)
             }
             if !model.memoNote.isEmpty { caption(model.memoNote) }
         } header: { Text("小本子") } footer: { caption("这里的话存在本机，启用后会随新对话发给你选的那家模型。别写密码。改了从下次新对话起生效。") }

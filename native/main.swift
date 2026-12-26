@@ -1381,7 +1381,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         card = shown
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self, weak shown] in if let shown, self?.card === shown { self?.card = nil } }
     }
-    // Before the box clears or history keeps it: a stop, one action's exact name, (idle, one line) "记住…", or as before.
+    // Before the box clears or history keeps it: a stop, one action's exact name, (idle, one line) "记住…" or "remember …", or as before.
     func divert(_ text: String, voice: Bool = false, send: @escaping () -> Void) -> Bool {
         if Quick.stopping(text) { return false }
         let name = Quick.norm(text), hits = actions.filter { $0.run && Quick.norm($0.name) == name }
@@ -1390,10 +1390,9 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             return true
         }
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard free, !line.contains("\n"), line.hasPrefix("记住"),
-              let item = Quick.lines(String(line.dropFirst(2)).trimmingCharacters(in: CharacterSet(charactersIn: "：:，, "))).first else { return false }
-        if Quick.secretLike(item) || memo.contains(item) { clearBox(input.string == text); say(memo.contains(item) ? "已经记过了" : "这条像密码或密钥，我不记"); return true }
-        card = Slip("记到小本子：「\(item)」", [("存进小本子", { self.clearBox(self.input.string == text); self.saveMemo(self.memo + [item], undo: self.memo) }), ("当普通任务发送", send), ("取消", {})])
+        guard free, !line.contains("\n"), let item = Quick.noted(line).flatMap({ Quick.lines($0).first }) else { return false }
+        if Quick.secretLike(item) || memo.contains(item) { clearBox(input.string == text); say(memo.contains(item) ? tr("已经记过了") : tr("这条像密码或密钥，我不记")); return true }
+        card = Slip(tr("记到小本子：「{内容}」", ["内容": item]), [(tr("存进小本子"), { self.clearBox(self.input.string == text); self.saveMemo(self.memo + [item], undo: self.memo) }), (tr("当普通任务发送"), send), (tr("取消"), {})])
         return true
     }
     func clearBox(_ hit: Bool) {
@@ -1403,11 +1402,11 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     // Busy: not sent, draft and microphone stay; an accepted update waits. History keeps the name, never the filling.
     func run(_ a: Act) {
-        if holding && !working { return say("升级后再选", seconds: 5) }
-        guard free else { return note(a.name + " · 未发送") }
-        let slots = Quick.slots(a.text), labels = slots.filter { $0 != Quick.clip }
+        if holding && !working { return say(tr("升级后再选"), seconds: 5) }
+        guard free else { return note(tr("{动作} · 未发送", ["动作": a.name])) }
+        let slots = Quick.slots(a.text), labels = slots.filter { !Quick.isClip($0) }
         if slots.isEmpty { return fire(a, a.text) }
-        let form = Slip(a.name, [], labels: labels, clip: slots.contains(Quick.clip))
+        let form = Slip(a.name, [], labels: labels, clip: slots.contains(where: Quick.isClip))
         form.send = { [weak self] in self?.fire(a, Quick.fill(a.text, $0)) }
         card = form
     }
@@ -1420,8 +1419,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     // The plugin checks and stores; its receipt, or ten silent seconds, ends the wait.
     func saveMemo(_ items: [String], undo: [String]? = nil, draft: String? = nil) {
-        if items.contains(where: Quick.secretLike) { settings.memoNote = "这条像密码或密钥，我不记。"; return }
-        if settings.stalePlugin != nil { settings.memoNote = "后台插件还没升级好，升级后再存。"; return say(settings.memoNote) }
+        if items.contains(where: Quick.secretLike) { settings.memoNote = tr("这条像密码或密钥，我不记。"); return }
+        if settings.stalePlugin != nil { settings.memoNote = tr("后台插件还没升级好，升级后再存。"); return say(settings.memoNote) }
         let wait = UUID().uuidString
         (memoSaving, memoUndo, settings.memoNote) = ((wait, draft), undo, "正在保存…")
         send(items, as: "memo", id: wait)

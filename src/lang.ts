@@ -11,7 +11,9 @@ export const tongue = () => rules
 export const settle = () => { rules = now }
 
 export const tr = (line: string, values: Record<string, string | number> = {}) =>
-  (now === 'en' ? english[line] ?? line : line).replace(/\{(\w+)\}/g, (slot, name: string) => Object.hasOwn(values, name) ? String(values[name]) : slot)
+  (now === 'en' ? english[line] ?? line : line).replace(/\{([^{}]+)\}/g, (slot, name: string) => Object.hasOwn(values, name) ? String(values[name]) : slot)
+// Sentences one after another, with a space between English ones.
+export const join = (...parts: string[]) => parts.join(now === 'en' ? ' ' : '')
 
 // The same Chinese has the same English in the two panels' own tables.
 const english: Record<string, string> = {
