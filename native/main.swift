@@ -440,7 +440,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         // Typed, spoken and tried lines alike go into this session's history.
         if action == "submit" { lockPaused = false; submitted = true; if let text { input.remember(keep ?? text) } }
         // Another company or a restart: what is being said or recognized was for the one before.
-        if ["model", "restart"].contains(action) { cancelVoice(); render() }
+        if ["model", "restart", "leave"].contains(action) { cancelVoice(); render() }
         let now = ProcessInfo.processInfo.systemUptime
         if action == "shown", teach, now - teachAt > 600 { teach = false }
         if teach, action == "submit" || action == "shown" { message["mode"] = "teach"; teachAt = now }

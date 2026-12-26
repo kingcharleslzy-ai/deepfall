@@ -360,6 +360,8 @@ export function apply(ctx: Context) {
   // Another model or thinking level: the open session is really closed first, then the choice is kept, then told. One that will
   // not settle keeps everything as it was. Whatever arrives meanwhile waits here, for the new session.
   let changing: Promise<boolean> | undefined, changes = 0
+  // A restart is on its way: nothing new begins, neither with what is about to go nor with what comes after it.
+  let restarting = false
   async function change(next: Parameters<typeof settings.set>[0], kept: string) {
     // The one at work picked again, as when another was only looked at: kept, and its conversation goes on.
     if (next.vendor && (await inUse())?.id === next.vendor) {
@@ -424,7 +426,7 @@ export function apply(ctx: Context) {
       listening?.abort()
       if (action === 'voiceCancel') return
       const run = listening = new AbortController()
-      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await over() ?? await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : nobody()))
+      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, restarting ? tr('正在重启，等几秒再说一次。') : await over() ?? await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : nobody()))
       if (run.signal.aborted) return
       listening = undefined
       // Only the still-listening panel can accept and submit a final result.
@@ -489,12 +491,16 @@ export function apply(ctx: Context) {
     // Leaving the trial is one too: the panel has dropped its pass, which is given up here, and then nobody is picked.
     if (action === 'restart' || action === 'leave') {
       listening?.abort()
+      restarting = true
+      changes++
       await end().catch(() => undefined)
       if (action === 'leave') {
         await askTrial(ctx, 'DELETE')
         if ((await settings.get()).vendor === 'trial') await settings.set({ vendor: undefined })
       }
       panel.send({ type:'restart' })
+      // Still here by then: the restart did not go through.
+      setTimeout(() => { restarting = false }, 30_000)
       return
     }
     // Screen recording just turned on: one frame through DSH Computer Use, answered with a yes or no only.
@@ -540,7 +546,7 @@ export function apply(ctx: Context) {
     if (action === 'stop') listening?.abort()
     const stop = action === 'stop' || action === 'pause' || (action === 'submit' && stopping(text))
     if (action === 'submit' && !text?.trim()) return
-    if (action === 'submit' && !stop && !changed) return panel.send({ type:'unsent', text })
+    if (action === 'submit' && !stop && (!changed || restarting)) return panel.send({ type:'unsent', text })
     const revision = ++epoch
     // Nothing to stop: the panel's sent line is answered with the idle state.
     const stopped = () => panel.send({type:'status', phase:'off', detail:tr('随时开始'), stopped:true})

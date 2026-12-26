@@ -180,6 +180,7 @@ const english: Record<string, string> = {
   '录音文件无效，请再说一次。': "That recording didn't come through. Say it again.",
   '语音识别超时，请检查网络后再试。': 'Voice took too long. Check your internet connection and try again.',
   '语音识别没有启用。': "Voice isn't turned on.",
+  '正在重启，等几秒再说一次。': 'Restarting. Give it a few seconds, then say it again.',
   '语音识别没有完成，请再说一次。': "I didn't get all of that. Say it again.",
   '没存上，再试一次。': "That didn't save. Try again.",
   '没看懂要存的内容。': "I couldn't read what to save.",
