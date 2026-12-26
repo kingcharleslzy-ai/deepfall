@@ -42,6 +42,20 @@ export function installExpLog(ctx: Context, submit: (text: string) => void) {
       if (text) submit(text)
     } catch { expLog('submit-error') }
   })
+  // Gemini's reply names the model that really answered, which neither pi-ai nor DSH keeps: read off a copy of the stream, both names only.
+  const send = globalThis.fetch
+  globalThis.fetch = async (...args) => {
+    const response = await send(...args), url = args[0] instanceof Request ? args[0].url : String(args[0])
+    const asked = /^https:\/\/generativelanguage\.googleapis\.com\/.*\/models\/([\w.-]+):streamGenerateContent/.exec(url)?.[1]
+    if (asked && response.ok) void (async copy => {
+      const text = new TextDecoder()
+      let seen = '', answered: string | undefined
+      for await (const part of copy.body!) if (answered = /"modelVersion":\s*"([\w./-]+)"/.exec(seen += text.decode(part, { stream: true }))?.[1]) break
+      expLog('answered', { asked, answered, other: answered !== asked })
+    })(response.clone()).catch(() => {})
+    return response
+  }
+  ctx.effect(() => () => { globalThis.fetch = send }, 'deepfall: stop reading model names')
   const ours = (id: unknown) => typeof id === 'string' && id.startsWith('deepfall-')
   ctx.on('session/event', (session, event) => {
     const id = (session as { id?: unknown }).id
