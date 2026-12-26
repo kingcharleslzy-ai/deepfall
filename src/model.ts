@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-launch-environment'
-import type {} from '@deepseek-ai/dsh-llm'
+import type { LlmFailure } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-llm-pi-ai'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
@@ -28,6 +28,8 @@ export type Vendor = {
   images: { hold: number, keep: number, max?: number, bytes?: number }
   // DSH's web_search only takes a DeepSeek credential.
   search: boolean
+  // Where the user tops up.
+  pay: string
   // What pi-ai must keep with a tool call this package wrote itself (a teaching session's first look), so the next request may carry it.
   replay?: { response: object, blocks: object[] }
 }
@@ -37,15 +39,18 @@ export type Vendor = {
 // another program's OPENAI_API_KEY must never send screenshots to a vendor nobody picked here.
 export const vendors: readonly Vendor[] = [
   { id: 'deepseek', name: 'DeepSeek Flash', short: 'Flash', brand: 'DeepSeek', company: 'DeepSeek', model: 'deepseek-flash', search: true,
+    pay: 'DeepSeek 平台（platform.deepseek.com）',
     levels: { off: 'off', low: 'low', medium: 'high', high: 'max' }, images: { hold: 64, keep: 4 },
     routes: [{ provider: 'deepseek-official', url: 'https://api.deepseek.com/anthropic', key: 'DEEPSEEK_API_KEY', plugin: '@deepseek-ai/dsh-llm-deepseek-api-key' },
       { provider: 'deepseek-account', url: 'https://api.deepseek.com/anthropic', plugin: '@deepseek-ai/dsh-llm-deepseek-account' }] },
   // 1,500 images and 512 MB a request. Each one is uploaded again every step, so far fewer are held: 10 MB on a 4K screen.
   { id: 'openai', name: 'GPT 6.2 Sol', short: 'GPT', brand: 'GPT', company: 'OpenAI', model: 'gpt-6.2-sol', search: false,
+    pay: 'OpenAI 平台（platform.openai.com）',
     levels: { low: 'low', medium: 'medium', high: 'high' }, images: { hold: 20, keep: 4, max: 26, bytes: 16 << 20 },
     routes: [{ provider: 'openai', url: 'https://api.openai.com/v1', key: 'DEEPFALL_OPENAI_API_KEY' }] },
   // 3,600 images and, for data sent inline, 100 MB a request.
   { id: 'gemini', name: 'Gemini Helium', short: 'Gemini', brand: 'Gemini', company: 'Google', model: 'gemini-helium', search: false,
+    pay: 'Google AI Studio（aistudio.google.com/billing）',
     // Google refuses a call without its signature; this is its documented mark for one the model did not write.
     replay: { response: { kind: 'pi-ai', version: 2, api: 'google-generative-ai', provider: 'google', model: 'gemini-helium', stopReason: 'toolUse' },
       blocks: [{ type: 'tool-call', thoughtSignature: 'skip_thought_signature_validator' }] },
@@ -54,12 +59,14 @@ export const vendors: readonly Vendor[] = [
   // The membership line takes 2 MB a request with everything in it: a third stays free for the text and the tools.
   // Two addresses with a key each, never interchangeable: the one that has a key is used.
   { id: 'kimi', name: 'Kimi K3.2 Flash', short: 'Kimi', brand: 'Kimi', company: 'Kimi', model: 'k3.2-flash', search: false,
+    pay: 'Kimi 会员页',
     levels: { low: 'low', high: 'high' }, images: { hold: 6, keep: 2, max: 6, bytes: 1_400_000 },
     routes: [{ provider: 'kimi-coding', url: 'https://api.kimi.com/coding/v1', key: 'DEEPFALL_KIMI_API_KEY' },
       { provider: 'kimi-coding', url: 'https://api.kimi.ai/coding/v1', key: 'DEEPFALL_KIMI_INTL_API_KEY' }] },
 ]
 // An idle connection ends after a minute (DeepSeek's 12 s are in cordis.patch.yml), and a rate limit's own wait is kept up to a minute.
-const patience = { streamIdleTimeoutMs: 60_000, retryPolicy: { mode: 'normal' as const, backoff: { maxDelayMs: 60_000 } } }
+const longest = 60_000
+const patience = { streamIdleTimeoutMs: 60_000, retryPolicy: { mode: 'normal' as const, backoff: { maxDelayMs: longest } } }
 
 // The table's gate: a provider and model that are not one of its rows never get a request, a tool or a step.
 export const vendorOf = (m?: { provider: string, model: string }) =>
@@ -69,6 +76,29 @@ export function level(vendor: Vendor, picked: Thinking) {
   const far = (l: Thinking) => Math.abs(thinkingLevels.indexOf(l) - thinkingLevels.indexOf(picked))
   return thinkingLevels.filter(l => vendor.levels[l]).reduce((a, b) => far(b) < far(a) ? b : a)
 }
+
+// What a vendor's refusal means, from its own words: DSH's codes take Google's per-minute limit for an empty account and
+// Kimi's used-up membership for a rate limit, and only read a wait from headers, where Google writes it in the body.
+export type Fault = 'key' | 'region' | 'quota' | 'rate' | 'denied'
+export function faultOf({ message, code, status, providerRetryAfterMs }: LlmFailure): { fault?: Fault, wait?: number } {
+  const says = (words: RegExp) => words.test(message)
+  const written = /"retryDelay":\s*"([\d.]+)s"|\b(?:retry|try again) (?:in|after) ([\d.]+) ?s(?:econds?)?\b/i.exec(message)
+  const wait = written ? Math.ceil(Number(written[1] ?? written[2]) * 1000) : providerRetryAfterMs
+  if (says(/unsupported_country_region_territory|\blocation is not supported\b/i)) return { fault: 'region' }
+  if (status === 402 || says(/insufficient[\s_]quota|\busage limit\b|\bbalance is insufficient\b|\bcredits are depleted\b|\brequest too large\b|\blimit: 0\b/i)) return { fault: 'quota' }
+  // A longer wait than DSH keeps is a day's or a month's allowance, used up.
+  if (written || code === 'RATE_LIMIT') return wait && wait > longest ? { fault: 'quota' } : { fault: 'rate', wait }
+  if (code === 'QUOTA') return { fault: 'quota' }
+  if (status === 401 || says(/API_KEY_INVALID/)) return { fault: 'key' }
+  return status === 403 ? { fault: 'denied' } : {}
+}
+export const complaint = ({ company, pay }: Vendor, fault: Fault) => ({
+  key: `${company} 不认这把 Key，看看是不是没复制全，或者已经删掉了。`,
+  region: `${company} 说你现在的网络所在地区用不了，换个网络再试。`,
+  quota: `${company} 那边的余额或额度不够了，去 ${pay}看看。`,
+  rate: `${company} 嫌请求太密了，过一两分钟再来。`,
+  denied: `被 ${company} 拒绝了，去它的平台看看这把 Key 的权限。`,
+})[fault]
 
 // Only inspect routing fields. DSH owns credentials and makes all model calls.
 function field(config: unknown, name: string) {

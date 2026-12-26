@@ -5,7 +5,8 @@ import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ContentBlock, ImageBlock, StreamChunk, ToolCallId } from '@deepseek-ai/dsh-llm/types'
+import type { ContentBlock, ImageBlock, LlmFailure, StreamChunk, ToolCallId } from '@deepseek-ai/dsh-llm/types'
+import type {} from '@deepseek-ai/dsh-llm-retry'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-cua'
 import type {} from '@deepseek-ai/dsh-attachment'
@@ -19,7 +20,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { ToolExecutionToken, ToolRunContext, ToolStep } from '@deepseek-ai/dsh-tools'
 import { appNames, discover, helpers, dropHelpers, named, program, type Front } from './desktop.ts'
 import { instant, knownId, tentative, type Instant } from './instant.ts'
-import { vendorOf, vendors } from './model.ts'
+import { complaint, faultOf, vendorOf, vendors } from './model.ts'
 import { refusal, type Blocklist, type Known } from './blocklist.ts'
 import { expLog, expOn } from './exp-log.ts'
 import { closedTail, pick, snapshot, teachGate, unmark, type Mark, type Teach } from './teach.ts'
@@ -42,6 +43,7 @@ type Step = {
   started?: number
   generating?: boolean
   retried?: boolean
+  waiting?: boolean
 }
 // One root cua_run_code call: its last dispatched input and the last target
 // it addressed at all, for the summary appended after input or an error, and
@@ -592,7 +594,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       }
       if (fresh.id === s.redirectId) delete s.redirectId
     }
-    show(s, 'active', !s.step.local ? `${vendorOf(modelSelection)!.short} 正在处理当前指令。` : s.step.local.summary ? '本机正在处理明确指令。' : '正在读取目标窗口。')
+    show(s, 'active', !s.step.local ? working(modelSelection) : s.step.local.summary ? '本机正在处理明确指令。' : '正在读取目标窗口。')
     let decision = await next()
     if (decision.kind !== 'reject') {
       await offload(agent, !!fresh && !s.needsRead)
@@ -663,6 +665,21 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       session.append('image/offload', { targets: [...targets].map(([seq, imageIndexes]) => ({ seq, imageIndexes })) })
       expLog('offload', { count, reason: all ? 'task' : 'batch' })
     } catch { expLog('offload', { count: 0, reason: 'failed' }) }
+  }
+
+  const working = (model?: { provider: string, model: string }) => `${vendorOf(model)?.short} 正在处理当前指令。`
+  // DSH's retry goes by this code and this wait: a rate limit is waited out, an empty account is not.
+  const sorted = (chunk: StreamChunk): StreamChunk => {
+    if (chunk.type !== 'finish' || chunk.reason.kind !== 'error') return chunk
+    const { failure } = chunk.reason, { fault, wait: after } = faultOf(failure)
+    return { ...chunk, reason: { kind: 'error', failure: { ...failure, ...fault === 'rate' && { code: 'RATE_LIMIT', ...after && { providerRetryAfterMs: after } }, ...fault === 'quota' && { code: 'QUOTA' } } } }
+  }
+  // A failed task in the user's words: the vendor's own reason where it gave one.
+  const failed = (agent: Agent, error?: LlmFailure) => {
+    const model = agent.model.current(), vendor = vendorOf(model), fault = error && faultOf(error).fault
+    // The DeepSeek sign-in has no key to complain about.
+    return vendor && fault && (fault !== 'key' || vendor.routes.some(r => r.provider === model!.provider && r.key))
+      ? complaint(vendor, fault) + '这次先停在这儿。' : '这次没做完，中途出了岔子。你看下做到哪了，再让我接着来。'
   }
 
   // Use the native stream routing point. Only this turn's exact session and
@@ -791,7 +808,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
             // Still only the start of the silent receipt: no bubble to flash and vanish.
             if (!maybeSilent(reply)) notify(s.agent, s.view, s.teach ? unmark(reply) : reply)
           }
-          yield chunk
+          yield sorted(chunk)
         }
       }
       for (const chunk of held) yield chunk
@@ -1363,9 +1380,22 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         else if (text) s.reply = text
       }
     }
+    // A rate limit's wait is the vendor's, not this decision's thinking time.
+    if (event.type === 'llm/retry' && event.data.failure.code === 'RATE_LIMIT' && s.step) {
+      const { delayMs } = event.data, text = `${vendorOf(s.agent.model.current())?.brand} 嫌请求太密，等 ${Math.ceil(delayMs / 1000)} 秒接着做。`
+      if (s.step.started) s.step.started += delayMs
+      expLog('rate-limit', { delayMs })
+      // A second's wait is over before it is read.
+      if (delayMs > 1500) { s.step.waiting = true; show(s, 'active', text); trace(s.agent, { beat: text }) }
+    }
+    if (event.type === 'llm/retry-started' && s.step?.waiting) {
+      delete s.step.waiting
+      show(s, 'active', working(s.agent.model.current()))
+      trace(s.agent, { beat: s.said ?? '正在处理…' })
+    }
     if (event.type !== 'turn/end') return
     delete s.progress
-    if (event.data.reason.kind === 'error') s.failure ??= '这次没做完，中途出了岔子。你看下做到哪了，再让我接着来。'
+    if (event.data.reason.kind === 'error') s.failure ??= failed(s.agent, event.data.reason.error)
     delete s.step
     s.focus.clear()
     delete s.userText
