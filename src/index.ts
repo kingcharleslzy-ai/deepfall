@@ -23,7 +23,7 @@ import { installMemo } from './memo.ts'
 import { findAppsParams, installBlocklist, pickApps, refusal } from './blocklist.ts'
 import { nativeControl, probeFrame } from './frame.ts'
 import { expLog, installExpLog } from './exp-log.ts'
-import { hear } from './voice.ts'
+import { hear, installVoices } from './voice.ts'
 import { teachRules } from './teach.ts'
 import { win, winGuidance, winOfficeGuidance } from './win.ts'
 
@@ -129,6 +129,7 @@ export function apply(ctx: Context) {
   const memo = installMemo(ctx, items => panel.send({ type:'memo', items }))
   const settings = installSettings(ctx)
   guardAddress(ctx)
+  installVoices(ctx)
   // The open session's vendor: settled before the session is built, since its tools and rules follow it.
   let vendor: Vendor | undefined
   const blocklist = installBlocklist(ctx, () => panel.apps(), apps => panel.send({ type:'blocklist', apps }))
@@ -379,7 +380,7 @@ export function apply(ctx: Context) {
       listening?.abort()
       if (action === 'voiceCancel') return
       const run = listening = new AbortController()
-      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal)
+      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await listener() ?? await inUse().then(v => v ? `${v.brand} 不带语音识别，先打字吧。` : unconnected))
       if (run.signal.aborted) return
       listening = undefined
       // Only the still-listening panel can accept and submit a final result.
@@ -524,14 +525,19 @@ export function apply(ctx: Context) {
   let framing: Promise<void> | undefined
   const stale = () => !opening && !!session && (memoDirty || blocklist.list() !== listAt || !!lastDoneAt && Date.now() - lastDoneAt > 10 * 60_000)
     && controller.status(session.agent).phase === 'ready'
+  // Whose recognizer hears the user: the vendor in use, or DeepSeek's where the table says so; none without that one's key.
   const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor
+  const listener = async () => {
+    const by = (await inUse())?.voice.by, vendor = vendors.find(v => v.id === by)
+    return vendor && ctx.get('speechToText') && await connected(ctx, vendor).catch(() => undefined) ? vendor : undefined
+  }
   const pushState = async () => {
     const { thinking } = await settings.get(), now = await inUse()
     const ready = await Promise.all(vendors.map(v => connected(ctx, v).catch(() => undefined)))
     // The version this host really loaded, so the panel can tell a stale plugin from its own build, and the
     // package's own skins folder: the built-in pet ships once, here, never inside the app.
     panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
-      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:null })
+      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null })
   }
   const pushPermissions = async () => {
     const state = await ctx.get('cuaAccess')?.systemStatus().catch(() => undefined)
@@ -545,7 +551,7 @@ export function apply(ctx: Context) {
   }
   // DSH's speech rows are optional: the panel reports an unavailable recognizer when missing.
   const speech = () => panel.send({ type:'speech', on:!!ctx.get('speechToText') })
-  ctx.inject(['speechToText'], speech)
+  ctx.inject(['speechToText'], () => { speech(); void pushState() })
   // A panel that asked before DSH's credentials were up gets the real answer.
   ctx.inject(['credentials'], () => void pushState())
   ctx.inject(['cuaAnimationPreference'], scope => {
