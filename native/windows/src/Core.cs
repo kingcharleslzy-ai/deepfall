@@ -239,4 +239,50 @@ namespace Deepfall
         public static bool Matches(string? target, params string?[] front) =>
             !string.IsNullOrWhiteSpace(target) && front.Any(f => !string.IsNullOrEmpty(f) && string.Equals(f!.Trim(), target!.Trim(), StringComparison.OrdinalIgnoreCase));
     }
+
+    // The makers whose model Deepfall can run on, each with its own key: where it is kept, the variable that hands it to
+    // the host, the free model-list call that checks it, and the settings' words. Kimi has two, one per membership, never
+    // both stored. The models' names come from the host's state, never from here. All but DeepSeek's variables are
+    // Deepfall's own, so a key another program left in OPENAI_API_KEY never passes for one given here.
+    sealed class Maker
+    {
+        public readonly string Id, Name, Company, Target, Env, Check, Header, About;
+        public readonly (string text, string url)[] Links;
+        Maker(string id, string name, string company, string target, string env, string check, string header, string about, params (string, string)[] links)
+        { (Id, Name, Company, Target, Env, Check, Header, About, Links) = (id, name, company, Native.KeyTarget + target, env, check, header, about, links); }
+
+        const string Bearer = "Authorization", KimiAbout = "用 Kimi 会员自带的 Key，算在会员额度里。";
+        public static readonly Maker[] All =
+        {
+            new Maker("deepseek", "DeepSeek", "DeepSeek", "", "DEEPSEEK_API_KEY", "https://api.deepseek.com/models", Bearer,
+                "默认用它，花得最少。填 DeepSeek 平台的 Key。", ("去 DeepSeek 平台拿 Key", "https://platform.deepseek.com/api_keys")),
+            new Maker("openai", "GPT", "OpenAI", ".openai", "DEEPFALL_OPENAI_API_KEY", "https://api.openai.com/v1/models", Bearer,
+                "用你自己的 OpenAI Key，用多少付多少。ChatGPT 会员不带 Key，要在平台上另建一把。", ("去 OpenAI 平台拿 Key", "https://platform.openai.com/api-keys")),
+            new Maker("gemini", "Gemini", "Google", ".gemini", "DEEPFALL_GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/models", "x-goog-api-key",
+                "用你自己的 Google Key，用多少付多少。Google AI 会员每月送额度，先领再建 Key。",
+                ("领每月送的额度", "https://aistudio.google.com/prompts/new_chat?dialog=gdp-claim-credits"), ("去建一把 Key", "https://aistudio.google.com/apikey")),
+            new Maker("kimi", "Kimi", "Kimi", ".kimi", "DEEPFALL_KIMI_API_KEY", "https://api.kimi.com/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.com/code/console")),
+            new Maker("kimi", "Kimi", "Kimi", ".kimi-intl", "DEEPFALL_KIMI_INTL_API_KEY", "https://api.kimi.ai/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.ai/code/console")),
+        };
+        public bool Stored => !string.IsNullOrEmpty(Native.ReadSecret(Target));
+        // A maker by its id: of Kimi's two, the one with a key, else the first.
+        public static Maker? Of(string? id) => All.FirstOrDefault(m => m.Id == id && m.Stored) ?? All.FirstOrDefault(m => m.Id == id);
+        // What the model-list call's answer says against the key, null when it is good: 402 and 429 are a good key with nothing
+        // left on it, or asked too often.
+        public string Unknown => Company + " 不认这把 Key，看看是不是没复制全，或者已经删掉了。";
+        public string? Refusal(int status, string body)
+        {
+            if (status is 200 or 402 or 429) return null;
+            JObject? error = null;
+            try { error = JObject.Parse(body)["error"] as JObject; } catch (JsonException) { }
+            if (status == 401 || error?.SelectTokens("details[*].reason").Any(r => r.ToString() == "API_KEY_INVALID") == true) return Unknown;
+            // Google uses the one status for a region and for a project without billing: only its message tells them apart.
+            var held = error?["status"]?.ToString() == "FAILED_PRECONDITION";
+            if (error?["code"]?.ToString() == "unsupported_country_region_territory" || held && error?["message"]?.ToString().Contains("location") == true)
+                return Company + " 说你现在的网络所在地区用不了，换个网络再试。";
+            return status == 403 || held ? "被 " + Company + " 拒绝了，去它的平台看看这把 Key 的权限。" : Company + " 暂时没回应（" + status + "），过一会儿再试。";
+        }
+        // Before a child starts: none of these variables left over from the user's own environment.
+        public static void DropKeys(System.Collections.Specialized.StringDictionary env) { foreach (var m in All) env.Remove(m.Env); }
+    }
 }

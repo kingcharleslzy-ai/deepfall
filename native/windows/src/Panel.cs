@@ -63,6 +63,23 @@ namespace Deepfall
         IntPtr previous;
         readonly Stopwatch clock = Stopwatch.StartNew();
         public JObject State = new JObject();
+        // The model as the host's state has it: the maker in use and the one that recognises speech (null for none). A host from
+        // before the choice names neither and runs on DeepSeek only. A choice made while the host is away waits for its next state.
+        string? wanted;
+        public bool OneMaker => State.Count > 0 && State["models"] == null;
+        public string? Vendor => !OneMaker ? (string?)State["vendor"] : State["provider"] != null || Maker.All[0].Stored ? "deepseek" : null;
+        public string? Hears => OneMaker ? Vendor : (string?)State["voice"];
+        public JToken? Model(string? id) => State["models"]?.FirstOrDefault(m => (string?)m["id"] == id);
+        public string? ModelName => Vendor == null ? null : (string?)Model(Vendor)?["name"] ?? Maker.Of(Vendor)?.Name;
+        public const string NoSpeech = "Kimi 不带语音识别，先打字吧。";
+        public bool Deaf => Vendor == "kimi" && Hears == null;
+        public void Use(string id)
+        {
+            wanted = hostUp ? null : id;
+            if (!hostUp) return;
+            host.Send(new { action = "model", text = id });
+            if (!OneMaker && State.Count > 0) State["vendor"] = id;   // shown at once; the host's own state follows
+        }
         public JArray Blocked = new JArray();
         public bool Animations = true;
         // The runtime's preparation or a failure to start, until the host answers: shown with cancel and retry on the account page.
@@ -197,7 +214,7 @@ namespace Deepfall
             if (IsVisible && IsActive && voice != null) { Collapse(); return; }
             if (IsVisible && IsActive) { ToggleVoice(); return; }
             Toggle(true);
-            if (speech && voice == null) StartVoice();
+            if (speech && !Deaf && voice == null) StartVoice();
         }
 
         // ---- typing ----
@@ -240,6 +257,7 @@ namespace Deepfall
         void ToggleVoice() { if (voice != null) { CancelVoice(); Render(); } else StartVoice(); }
         void StartVoice()
         {
+            if (Deaf) { input.Focus(); Say(NoSpeech); return; }
             if (!speech) { Say("语音还没准备好，等会儿再点麦克风。"); return; }
             if (!Voice.HasMicrophone()) { input.Focus(); Say("没找到麦克风，直接打字跟我说吧。"); return; }
             var v = new Voice(SynchronizationContext.Current!);
@@ -315,7 +333,7 @@ namespace Deepfall
                 case "reply": if (text.Length > 0) ShowReply(text, false); else if (m["stopped"]?.Value<bool>() == true) Say("已停下。"); break;
                 case "done": Say("已完成"); break;
                 // A session that never opened (no key, no account) leaves nothing running, as the Mac panel takes it.
-                case "error": if (detail == "连接 DeepSeek Flash…") phase = "off"; ShowReply(text, true); break;
+                case "error": if (detail.StartsWith("连接 ") && detail.EndsWith("…")) phase = "off"; ShowReply(text, true); break;
                 case "unsent": if (input.Text.Length == 0) input.Text = text; Say("这句没发出去，还在输入框里。", true); break;
                 case "voice":
                     if ((string?)m["id"] != pending || voice == null || !IsVisible) return;
@@ -326,7 +344,11 @@ namespace Deepfall
                     else { Submit(text, true); Say("已听清：" + text); }
                     TranscribeNext();
                     break;
-                case "state": State = m; hostUp = true; Prep = null; settings?.Refresh(); break;
+                case "state":
+                    State = m; hostUp = true; Prep = null;
+                    if (wanted is string want) { wanted = null; if (!OneMaker && want != Vendor) Use(want); }
+                    settings?.Refresh();
+                    break;
                 case "blocklist": Blocked = m["apps"] as JArray ?? new JArray(); settings?.Refresh(); break;
                 case "found": settings?.Found(m["items"] as JArray ?? new JArray()); break;
                 case "animations": Animations = m["on"]?.Value<bool>() ?? true; settings?.Refresh(); break;
@@ -512,7 +534,9 @@ namespace Deepfall
         }
         public string HotkeyText => prefs.Hotkey;
         public void SetAutostart(bool on) { Autostart.Set(on); prefs.StartAtSignIn = on; prefs.Save(); }
-        public void RestartHost() { hostUp = false; phase = "off"; Say("正在重启后台…"); host.Restart(); }
+        public void RestartHost() => RestartHost(null);
+        // With the maker to run on once it is back, when a key was just saved for it.
+        public void RestartHost(string? use) { wanted = use ?? wanted; State = new JObject(); hostUp = false; phase = "off"; Say("正在重启后台…"); host.Restart(); }
         public void CancelPrepare() => host.Cancel();
         public void Quit()
         {

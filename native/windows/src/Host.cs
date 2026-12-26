@@ -125,11 +125,14 @@ namespace Deepfall
             env["PNPM_HOME"] = Paths.Pnpm;
             env["pnpm_config_cache_dir"] = Path.Combine(Paths.Pnpm, "cache");
             env["PATH"] = Path.GetDirectoryName(nodeExe) + ";" + Path.Combine(dshDir, "node_modules", ".bin") + ";" + env["PATH"];
-            env.Remove("DEEPSEEK_API_KEY");
-            // The key goes from Credential Manager into this one child's environment, never an argument or a file.
-            var key = Native.ReadSecret(Native.KeyTarget);
-            if (!string.IsNullOrEmpty(key)) env["DEEPSEEK_API_KEY"] = key;
-            if (pipeName != null) env["DEEPFALL_PANEL_PIPE"] = @"\\.\pipe\" + pipeName;
+            Maker.DropKeys(env);
+            if (pipeName != null)
+            {
+                env["DEEPFALL_PANEL_PIPE"] = @"\\.\pipe\" + pipeName;
+                // Every stored key goes from Credential Manager into the host's environment alone (the plugin's install gets
+                // none), never an argument or a file.
+                foreach (var m in Maker.All) if (Native.ReadSecret(m.Target) is { Length: > 0 } key) env[m.Env] = key;
+            }
             return Spawn(start, job);
         }
 
