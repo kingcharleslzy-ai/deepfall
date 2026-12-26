@@ -67,8 +67,10 @@ namespace Deepfall
         readonly Stopwatch clock = Stopwatch.StartNew();
         public JObject State = new JObject();
         // The model as the host's state has it: the maker in use and the one that recognises speech (null for none). A host from
-        // before the choice names neither and runs on DeepSeek only; "" is one that could not read which was picked. A choice made while the host is away waits for its next state.
-        string? wanted { get => prefs.Wanted; set { if (prefs.Wanted == value) return; prefs.Wanted = value; prefs.Save(); } }
+        // before the choice names neither and runs on DeepSeek only; "" is one that could not read which was picked.
+        // The last choice, until the host names it as its own, even after a restart of the panel: made while the host is away or
+        // lost on the way, the next one is told again.
+        public string? Wanted { get => prefs.Wanted; private set { if (prefs.Wanted == value) return; prefs.Wanted = value; prefs.Save(); } }
         public bool OneMaker => State.Count > 0 && State["models"] == null;
         public string? Vendor => !OneMaker ? (string?)State["vendor"] : State["provider"] != null || Maker.All[0].Stored ? "deepseek" : null;
         public string? Hears => OneMaker ? Vendor : (string?)State["voice"];
@@ -78,20 +80,27 @@ namespace Deepfall
         public bool Deaf => Vendor == "kimi" && Hears == null;
         // What the relay said of the trial in use; or, with nobody in use, that the one picked needs its code again.
         public JObject? Trial => Vendor is "trial" or null ? State["trial"] as JObject : null;
+        // Whether a state that names another maker is the host's word on the choice, not one from before it heard: after it
+        // complained, or when asked again a while later.
+        bool answered;
+        readonly DispatcherTimer unanswered = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         // The trial is being left: said once the host is back.
         bool leaving;
-        // Nothing new goes to a host that has yet to hear whom to use, or that is letting go of the trial.
-        bool Settled => hostUp && wanted == null && !leaving;
+        // Nothing new goes to a host that has yet to say it uses the one chosen, or that is letting go of the trial.
+        bool Settled => hostUp && Wanted == null && !leaving;
         public void Use(string id)
         {
             CancelVoice();   // what was said to one maker never goes to another
             Render();
-            wanted = hostUp ? null : id;
+            Wanted = id;
             if (!hostUp) return;
+            answered = false;
             host.Send(new { action = "model", text = id });
-            // Shown at once; the host's own state follows, with this model's levels, or the old one when it could not switch.
-            if (!OneMaker && State.Count > 0) { State["vendor"] = id; State.Remove("levels"); }
+            unanswered.Stop(); unanswered.Start();
+            Shown(id);
         }
+        // Shown at once; the host's own state follows, with this model's levels, or the old one when it could not switch.
+        void Shown(string id) { if (!OneMaker && State.Count > 0) { State["vendor"] = id; State.Remove("levels"); } }
         // The thinking level it runs at; another starts a new conversation.
         public void Think(string level) { host.Send(new { action = "thinking", text = level }); State["thinking"] = level; }
         public JArray Blocked = new JArray();
@@ -169,6 +178,7 @@ namespace Deepfall
             host.Message += OnMessage;
             host.Failed += text => { Down(); Say($"{text} 可在托盘菜单里点「重启后台」。", true); Prep = text; settings?.Prep(); };
             host.Progress += text => { Say(text); Prep = text; settings?.Prep(); };
+            unanswered.Tick += (_, __) => { unanswered.Stop(); answered = true; if (Wanted != null) host.Send(new { action = "settings" }); };
             hotkey.Pressed += OnHotkey;
             // Locking the screen pauses a running task, as on the Mac.
             SystemEvents.SessionSwitch += (_, e) => { if (e.Reason == SessionSwitchReason.SessionLock && Working) host.Send(new { action = "pause" }); };
@@ -352,7 +362,7 @@ namespace Deepfall
                 case "reply": if (text.Length > 0) ShowReply(text, false); else if (m["stopped"]?.Value<bool>() == true) Say($"已停下。"); break;
                 case "done": Say($"已完成"); receipt = true; break;
                 // A session that never opened (no key, no account), as the host marks it, leaves nothing running.
-                case "error": if (m["connecting"]?.Value<bool>() == true) phase = "off"; ShowReply(text, true); break;
+                case "error": answered = true; if (m["connecting"]?.Value<bool>() == true) phase = "off"; ShowReply(text, true); break;
                 case "unsent": if (input.Text.Length == 0) input.Text = text; Say($"这句没发出去，还在输入框里。", true); break;
                 case "voice":
                     if ((string?)m["id"] != pending || voice == null || !IsVisible) return;
@@ -366,7 +376,12 @@ namespace Deepfall
                 case "state":
                     var back = State.Count == 0;   // the first after a start
                     State = m; hostUp = true; Prep = null;
-                    if (wanted is string want) { wanted = null; if (!OneMaker && want != Vendor) Use(want); }
+                    if (Wanted is string want)
+                    {
+                        if (OneMaker || want == Vendor || answered && !back) Wanted = null;
+                        else if (back) Use(want);
+                        else Shown(want);
+                    }
                     settings?.Refresh();
                     if (back && leaving) { leaving = false; _ = SayLeft(); }
                     break;
@@ -572,13 +587,13 @@ namespace Deepfall
         public void SetAutostart(bool on) { Autostart.Set(on); prefs.StartAtSignIn = on; prefs.Save(); }
         public void RestartHost() => RestartHost(null);
         // With the maker to run on once it is back, when a key was just saved for it.
-        public void RestartHost(string? use) { wanted = use ?? wanted; Down(); Say($"正在重启后台…"); host.Restart(); }
+        public void RestartHost(string? use) { Wanted = use ?? Wanted; Down(); Say($"正在重启后台…"); host.Restart(); }
         // Out of the trial, its pass already deleted: the host gives the pass up with the relay and asks for a restart. A host that is
         // away starts again without it, on a maker with a key.
         public void Leave()
         {
             CancelVoice();
-            (leaving, wanted) = (true, hostUp ? null : Maker.All.FirstOrDefault(m => m.Stored)?.Id);
+            (leaving, Wanted) = (true, hostUp ? null : Maker.All.FirstOrDefault(m => m.Stored)?.Id);
             if (hostUp) host.Send(new { action = "leave" }); else RestartHost();
         }
         // The host's first answer can come before it has its keys, so a moment later.

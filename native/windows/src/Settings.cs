@@ -267,7 +267,7 @@ namespace Deepfall
         // The model page and the lines elsewhere that name the maker in use.
         void Model()
         {
-            var m = panel.OneMaker ? Maker.All[0] : picked ?? Maker.Of(panel.Vendor) ?? (panel.Trial != null ? Maker.Trial : Maker.All.FirstOrDefault(x => x.Stored && (x != Maker.Trial || panel.State.Count == 0))) ?? Maker.All[0];
+            var m = panel.OneMaker ? Maker.All[0] : picked ?? Maker.Of(panel.Vendor ?? panel.Wanted) ?? (panel.Trial != null ? Maker.Trial : Maker.All.FirstOrDefault(x => x.Stored && (x != Maker.Trial || panel.State.Count == 0))) ?? Maker.All[0];
             var unread = Unread;
             if (m != drawn)
             {

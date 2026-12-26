@@ -165,7 +165,7 @@ namespace Deepfall
             lock (gate)
             {
                 if (mine != generation || writer == null) return;
-                try { writer.Write(Lines.Encode(message)); } catch (IOException) { }
+                try { writer.Write(Lines.Encode(message)); } catch (Exception e) when (e is IOException or InvalidOperationException) { }   // broken, or closed already
             }
         }
 
