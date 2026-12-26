@@ -171,6 +171,8 @@ DeepSeek Flash is the default; if you are happy with it, there is nothing to do.
 
 Screenshots and instructions go only to the company you picked, and an error never moves you to another one. Keys are kept only in the Mac keychain or Windows Credential Manager, and usage is billed to your own account. Web search is only there with DeepSeek; the other three open web pages directly.
 
+Official packages also take an invite code to try GPT without a key of your own. During the trial, your screenshots, instructions and voice recordings go through Deepfall's relay on the way to OpenAI. Builds you compile yourself don't have this.
+
 ### Permissions
 
 The onboarding's Permissions step takes you to grant **DSH Computer Use** Accessibility and Screen Recording, and each turns green once allowed. Where to find them differs between macOS versions, and the onboarding follows yours. **Deepfall** asks for the microphone separately. Typing works without it. You can check them any time in the settings window's Permissions pane.
