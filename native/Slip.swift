@@ -104,7 +104,8 @@ struct SlipView: View {
     @FocusState private var focus: Int?
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(card.title).font(.system(size: 12, weight: .semibold)).lineLimit(3)
+            // What a long line came to stands at its end, so the middle gives way.
+            Text(card.title).font(.system(size: 12, weight: .semibold)).lineLimit(3).truncationMode(.middle)
             // Tab and ⇧Tab move; return goes to the next field and sends from the last; the input method keeps its own return; Esc goes back.
             ForEach(card.labels.indices, id: \.self) { i in
                 TextField(card.labels[i], text: $card.values[i]).focused($focus, equals: i).onSubmit { next(i) }
@@ -140,10 +141,13 @@ final class KeyPanel: NSPanel { override var canBecomeKey: Bool { true } }
 final class SlipWindow {
     let win = KeyPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private weak var shown: Slip?
-    private var fresh = false
+    private var fresh = false, wide: CGFloat = 0
     // Also asked before placing, so the bar beside the pet can leave room for the card.
     func height(_ card: Slip, width: CGFloat) -> CGFloat {
         if shown !== card { win.contentView = NSHostingView(rootView: SlipView(card: card, width: width)); shown = card; fresh = true }
+        // The bar has changed its width since: the card goes along, or it keeps its window wider than the place it is given.
+        else if wide != width { (win.contentView as? NSHostingView<SlipView>)?.rootView = SlipView(card: card, width: width) }
+        wide = width
         return win.contentView?.fittingSize.height ?? 0
     }
     func show(_ card: Slip?, under top: NSPoint, width: CGFloat, parent: NSWindow) {

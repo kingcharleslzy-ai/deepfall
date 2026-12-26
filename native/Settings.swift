@@ -301,6 +301,8 @@ struct SettingsView: View {
             List(selection: $model.pane) {
                 ForEach(Pane.allCases) { p in Label(p.label, systemImage: p.icon).tag(p) }
             }
+            // The list keeps the rows it has drawn: another language draws them anew.
+            .id(Lang.english)
             .listStyle(.sidebar)
             .frame(width: 196)
             Divider()
@@ -592,7 +594,7 @@ struct SettingsView: View {
             }.pickerStyle(.segmented)
             toggle(tr("动起来"), tr("关掉只留静止的一帧；锁屏、低电量、减少动态效果和被挡住时也会自动停下"), Binding(get: { model.app.motion }, set: { model.app.motion = $0 }))
             if let m = model.app.lookDir(model.app.look).flatMap(Skin.manifest) {
-                caption(tr("来源：{作者}　许可：{许可}", ["作者": m["author"] as? String ?? tr("未提供"), "许可": m["license"] as? String ?? tr("未提供")]))
+                caption(tr("来源：{作者}　许可：{许可}", ["作者": m["author"] as? String ?? tr("未提供"), "许可": tr(m["license"] as? String ?? "未提供")]))
             }
             HStack {
                 caption(model.skinNote)
