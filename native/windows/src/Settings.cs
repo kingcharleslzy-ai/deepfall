@@ -1,4 +1,4 @@
-// Settings and the first-start guide in one window: shortcut and start at sign-in, the DeepSeek key,
+// Settings and the first-start guide in one window: shortcut and start at sign-in, the model and its key,
 // the block list picked from DSH's own app catalog, the theme and pointer animations, and about/update/uninstall.
 // Windows 11's own window (Mica, round corners, a title bar in the theme) with a side list of pages and cards, as on the Mac.
 using System;
@@ -26,9 +26,17 @@ namespace Deepfall
         readonly Ui.TextBox hotkey = new Ui.TextBox { IsReadOnly = true, Width = 180, ClearButtonEnabled = false, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand };
         readonly Ui.ToggleSwitch autostart = new Ui.ToggleSwitch(), animations = new Ui.ToggleSwitch();
         readonly TextBlock account = Note("");
-        readonly Ui.InfoBar welcome = new Ui.InfoBar { Title = "欢迎使用 Deepfall", Message = "先连上 DeepSeek：填好 API Key 点「验证并保存」，之后按唤醒快捷键呼出小窗，说话或打字都行。",
+        readonly Ui.InfoBar welcome = new Ui.InfoBar { Title = "欢迎使用 Deepfall", Message = "先挑一家模型连上：填好 Key 点「验证并保存」，之后按唤醒快捷键呼出小窗，说话或打字都行。截图和指令只发给你选的那家模型，其余都留在这台电脑上。",
             IsOpen = true, IsClosable = false, Severity = Ui.InfoBarSeverity.Informational, Margin = new Thickness(0, 0, 0, 12) };
-        readonly Ui.PasswordBox key = new Ui.PasswordBox { PlaceholderText = "sk-…", Margin = new Thickness(0, 12, 0, 12) };
+        readonly Ui.PasswordBox key = new Ui.PasswordBox { Margin = new Thickness(0, 12, 0, 12) };
+        // The maker shown: the one picked here, else the one in use. Its words, links and key box are drawn when it changes.
+        readonly (string choice, RadioButton button)[] makers = Segments("maker", Maker.All.GroupBy(m => m.Id).Select(g => (g.Key, g.First().Name)).ToArray()),
+            sources = Segments("source", ("DEEPFALL_KIMI_API_KEY", "国内（kimi.com）"), ("DEEPFALL_KIMI_INTL_API_KEY", "海外（kimi.ai）"));
+        readonly TextBlock inUse = Small(""), makerAbout = Small(""), hears = Note(""), tagline = new TextBlock { Opacity = 0.7, Margin = new Thickness(14, 0, 0, 0) };
+        readonly StackPanel links = Row();
+        readonly Border sourceTrack;
+        readonly Ui.CardControl makerCard;
+        Maker? picked, drawn;
         // The runtime's preparation (or a failure to start) as the status line has it, with cancel and retry.
         readonly TextBlock prep = Note("");
         readonly Ui.CardControl prepCard;
@@ -42,7 +50,7 @@ namespace Deepfall
         // The look: which one, whether it moves, where its pictures come from; an import running keeps its staging folder.
         readonly ComboBox looks = new ComboBox { MinWidth = 200 };
         readonly Ui.ToggleSwitch motion = new Ui.ToggleSwitch();
-        readonly TextBlock source = new TextBlock { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0) };
+        readonly TextBlock source = Small("");
         readonly Ui.Button drop;
         bool importing, filling;
         // The office extension's card. An install runs on when this window closes, one per panel; the timer redraws it.
@@ -100,15 +108,21 @@ namespace Deepfall
             Page("general", "常规", Ui.SymbolRegular.Settings24,
                 Card(Ui.SymbolRegular.Keyboard24, "唤醒快捷键", "点一下右边的框，再按新组合，要带 Ctrl 或 Alt", hotkey),
                 Card(Ui.SymbolRegular.Power24, "登录 Windows 时自动启动", Autostart.Installed ? "开机后 Deepfall 在托盘待命，按快捷键就能叫出小窗" : "便携版不写入开机启动项，要开机自启请用安装版", autostart));
+            foreach (var (choice, button) in makers) button.Checked += (_, __) => { if (choice != drawn?.Id) Pick(Maker.Of(choice)!); };
+            foreach (var (choice, button) in sources) button.Checked += (_, __) => { if (choice != drawn?.Env) Pick(Maker.All.First(m => m.Env == choice)); };
+            // A key half typed keeps its maker on screen whatever the host says meanwhile.
+            key.PasswordChanged += (_, __) => { if (key.Password.Length > 0) picked = drawn; };
+            makerCard = Card(Ui.SymbolRegular.BrainCircuit24, "用哪家的模型", null, Track(makers));
+            ((StackPanel)makerCard.Header!).Children.Add(inUse);
+            sourceTrack = Track(sources);
+            (sourceTrack.HorizontalAlignment, sourceTrack.Margin) = (HorizontalAlignment.Left, new Thickness(0, 12, 0, 0));
             var keyCard = new Ui.Card { Margin = new Thickness(0, 0, 0, 4), Content = Stack(
-                Header("API Key", "只存进 Windows 凭据管理器，不写文件"), key,
-                Row(Act("验证并保存", async () => await SaveKey(), true),
-                    Act("删除密钥", () => { Native.DeleteSecret(Native.KeyTarget); Say("密钥已删除。"); panel.RestartHost(); }),
-                    new Ui.HyperlinkButton { Content = "去 DeepSeek 开放平台拿 Key", NavigateUri = "https://platform.deepseek.com/api_keys" })) };
+                Header("API Key", null), makerAbout, Small("只存进 Windows 凭据管理器，不写文件"), sourceTrack, key,
+                Row(Act("验证并保存", async () => await SaveKey(), true), Act("删除密钥", DropKey), links)) };
             prepCard = Card(Ui.SymbolRegular.ArrowDownload24, "运行环境与后台", "第一次打开要联网下载约 173 MB（运行环境和 DeepSeek 官方后台引擎），装好后长期复用；下载时可以先填 Key",
                 Row(Act("取消", panel.CancelPrepare), Act("重试", panel.RestartHost)));
             ((StackPanel)prepCard.Header!).Children.Add(prep);
-            Page("account", "DeepSeek 账号", Ui.SymbolRegular.PersonCircle24, welcome, prepCard, Card(Ui.SymbolRegular.PlugConnected24, "连接状态", null, account), keyCard, guide);
+            Page("account", "模型", Ui.SymbolRegular.BrainCircuit24, welcome, prepCard, makerCard, keyCard, Card(Ui.SymbolRegular.PlugConnected24, "连接状态", null, account), guide);
             var find = Act("查找", Find, true);
             find.Height = 36;
             find.Margin = new Thickness(8, 0, 0, 0);
@@ -119,6 +133,8 @@ namespace Deepfall
             Page("blocklist", "禁止名单", Ui.SymbolRegular.HandLeft24,
                 Subtitle("名单里的应用 Deepfall 一律不碰"), new Ui.Card { Content = blocked, Padding = new Thickness(16, 8, 16, 8) },
                 Subtitle("添加应用"), Note("从电脑上的应用里挑，名字与 Windows 显示的一致。"), searchRow, found);
+            var voiceCard = Card(Ui.SymbolRegular.Mic24, "语音", "点麦克风或按唤醒快捷键开始连续听，停顿约 1.5 秒自动发送；没有麦克风时直接打字", null);
+            ((StackPanel)voiceCard.Header!).Children.Add(hears);
             Page("experience", "体验", Ui.SymbolRegular.Sparkle24,
                 Card(Ui.SymbolRegular.Emoji24, "桌面形象", "蓝铃住在桌面右下角，点它打字、拖它挪地方，拖到左右或上边会躲起来探头；右键是菜单。输入条和回复贴着它弹出", looks),
                 Card(Ui.SymbolRegular.ResizeLarge24, "桌宠大小", "立刻生效；极简胶囊下换回蓝铃或皮肤后按这个大小显示", Track(petSizes)),
@@ -128,10 +144,10 @@ namespace Deepfall
                     Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(16, 14, 16, 14) },
                 Card(Ui.SymbolRegular.DarkTheme24, "外观主题", "跟随系统时随 Windows 自动切换", Track(themes)),
                 Card(Ui.SymbolRegular.CursorClick24, "操作时显示窗口边框和光标动画", "操作软件时窗口边缘亮起边框、光标飞到要点的地方；关掉后只静态标出位置", animations),
-                Card(Ui.SymbolRegular.Mic24, "语音", "点麦克风或按唤醒快捷键开始连续听，停顿约 1.5 秒自动发送；没有麦克风时直接打字", null), officeCard);
+                voiceCard, officeCard);
             var about = new Ui.Card { Margin = new Thickness(0, 0, 0, 4), Content = Row(Look.Whale(28), Stack(
                 new TextBlock { Text = "Deepfall " + Updates.Version + " for Windows", FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(14, 0, 0, 2) },
-                new TextBlock { Text = "用 DeepSeek Flash 操作你眼前的电脑", Opacity = 0.7, Margin = new Thickness(14, 0, 0, 0) })) };
+                tagline)) };
             Page("about", "关于", Ui.SymbolRegular.Info24, about,
                 Card(Ui.SymbolRegular.ArrowSync24, "检查更新", null, Act("检查更新", async () => { Say("正在检查…"); try { Say(await Updates.Check()); } catch (Exception e) { Say("没检查成：" + e.Message); } })),
                 Card(Ui.SymbolRegular.Folder24, "数据文件夹", "设置、禁止名单和小本子都在这里", Act("打开", () => Open(Paths.Data))),
@@ -164,9 +180,10 @@ namespace Deepfall
 
         public void Show(string? tab)
         {
-            welcome.Visibility = tab == "account" && Native.ReadSecret(Native.KeyTarget) == null ? Visibility.Visible : Visibility.Collapsed;
+            welcome.Visibility = tab == "account" && !Maker.All.Any(m => m.Stored) ? Visibility.Visible : Visibility.Collapsed;
             if (welcome.Visibility == Visibility.Visible) guide.Visibility = Visibility.Visible;
             if (tab != null || nav.SelectedItem == null) nav.SelectedItem = nav.Items.Cast<ListBoxItem>().First(t => (string)((FrameworkElement)t.Tag).Tag == (tab ?? "general"));
+            picked = null;
             Refresh();
             Show();
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -184,9 +201,7 @@ namespace Deepfall
             foreach (var (choice, button) in themes) button.IsChecked = choice == panel.ThemeChoice;
             foreach (var (choice, button) in petSizes) button.IsChecked = choice == panel.PetSize;
             foreach (var (choice, button) in barSizes) button.IsChecked = choice == panel.BarSize;
-            var stored = Native.ReadSecret(Native.KeyTarget) != null;
-            var provider = (string?)panel.State["provider"];
-            account.Text = stored ? "已连接：专用 API Key（存在 Windows 凭据管理器）" : provider != null ? "已连接：" + provider : "还没连接 DeepSeek。";
+            Model();
             filling = true;
             looks.Items.Clear();
             foreach (var (tag, label) in new[] { ("bluebell", "蓝铃（默认）"), ("capsule", "极简胶囊") }.Concat(Shelf.List(importing: importing).Select(s => ("skin:" + s[0], s[1]))))
@@ -201,6 +216,51 @@ namespace Deepfall
             OfficeState();
             Apps(blocked, panel.Blocked, "移出", a => panel.Send(new { action = "unblock", text = a.ToString() }), "名单是空的：除了 Deepfall 自己，所有应用都可以操作。");
             Rows();
+        }
+
+        // The model page and the lines elsewhere that name the maker in use.
+        void Model()
+        {
+            var m = panel.OneMaker ? Maker.All[0] : picked ?? Maker.Of(panel.Vendor) ?? Maker.All.FirstOrDefault(x => x.Stored) ?? Maker.All[0];
+            if (m != drawn)
+            {
+                // A key typed for one maker never goes to another.
+                drawn = m;
+                key.Password = "";
+                key.PlaceholderText = "粘贴 " + m.Name + " 的 Key（Ctrl+V）";
+                makerAbout.Text = m.About;
+                links.Children.Clear();
+                foreach (var (text, url) in m.Links) links.Children.Add(new Ui.HyperlinkButton { Content = text, NavigateUri = url });
+            }
+            makerCard.Visibility = panel.OneMaker ? Visibility.Collapsed : Visibility.Visible;
+            sourceTrack.Visibility = m.Id == "kimi" ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var (choice, button) in makers) button.IsChecked = choice == m.Id;
+            foreach (var (choice, button) in sources) button.IsChecked = choice == m.Env;
+            inUse.Text = panel.Vendor == m.Id ? "正在用 " + panel.ModelName : Ready(m.Id) ? "Key 已存好" : "填好 Key 就能用";
+            var now = Maker.Of(panel.Vendor);
+            account.Text = now == null ? Maker.All.Any(x => x.Stored) ? "Key 已存好，后台起来就能用。" : "还没连上模型。"
+                : "已连接：" + now.Name + "，" + (now.Stored ? "专用 API Key（存在 Windows 凭据管理器）" : (string?)panel.State["provider"] ?? "本机登录");
+            hears.Text = panel.Hears != null ? "说话由 " + Maker.Of(panel.Hears)?.Name + " 识别。" : panel.Deaf ? PanelWindow.NoSpeech : "";
+            hears.Visibility = hears.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            tagline.Text = (panel.ModelName is string name ? "用 " + name + " " : "") + "操作你眼前的电脑";
+        }
+        // Its key is there, or DeepSeek's own sign-in, which only the host knows.
+        bool Ready(string id) => Maker.Of(id)!.Stored || (bool?)panel.Model(id)?["ready"] == true;
+        // A maker with a key is used from the click on; one without shows where its key goes.
+        void Pick(Maker m)
+        {
+            picked = m;
+            Say("");
+            if (m.Id != panel.Vendor && Ready(m.Id)) panel.Use(m.Id);
+            Model();
+        }
+        void DropKey()
+        {
+            picked = drawn;
+            foreach (var m in Maker.All) if (m.Id == drawn!.Id) Native.DeleteSecret(m.Target);
+            Say("密钥已删除。");
+            panel.RestartHost();
+            Model();
         }
 
         // Opened from the panel: below it when they would overlap, so the title bar stays in reach, and never off the screen.
@@ -309,25 +369,29 @@ namespace Deepfall
             guideSkip.Visibility = officeStop == null && !installed ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        // A free model-list call checks the key before it is stored, as the Mac does.
+        // A free model-list call checks the key before it is stored, as the Mac does. The answer's body is read only for the
+        // makers' own words on a bad key and on a region they do not serve; neither it nor the key is shown or kept.
         async Task SaveKey()
         {
+            var m = drawn!;
             var value = key.Password.Trim();
             if (value.Length == 0) { Say("先填 API Key。"); return; }
-            Say("正在验证…");
+            if (value.Any(c => c <= ' ' || c > '~')) { Say(m.Unknown); return; }   // no key has these, and a request header cannot carry them
+            Say("正在向 " + m.Company + " 免费验证…");
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", value);
-            HttpStatusCode code;
-            try { code = (await http.GetAsync("https://api.deepseek.com/models")).StatusCode; }
-            catch { Say("连不上 DeepSeek，检查一下网络再试。"); return; }
-            if (code == HttpStatusCode.Unauthorized || code == HttpStatusCode.Forbidden) { Say("这个 API Key 无效，核对后再试。"); return; }
-            if (code != HttpStatusCode.OK) { Say("DeepSeek 暂时没回应（" + (int)code + "），过一会儿再试。"); return; }
-            Native.SaveSecret(Native.KeyTarget, value);
-            key.Password = "";
+            http.DefaultRequestHeaders.TryAddWithoutValidation(m.Header, m.Header == "Authorization" ? "Bearer " + value : value);
+            int code;
+            string body;
+            try { using var answer = await http.GetAsync(m.Check); code = (int)answer.StatusCode; body = await answer.Content.ReadAsStringAsync(); }
+            catch { Say("连不上 " + m.Company + "，检查一下网络再试。"); return; }
+            if (m.Refusal(code, body) is string why) { Say(why); return; }
+            Native.SaveSecret(m.Target, value);
+            foreach (var other in Maker.All) if (other.Id == m.Id && other != m) Native.DeleteSecret(other.Target);
+            if (drawn == m) key.Password = "";
             Say("验证通过，已保存，后台正在用新密钥重启。");
             welcome.Visibility = Visibility.Collapsed;
-            panel.RestartHost();
+            panel.RestartHost(m.Id);
             Refresh();
         }
 
@@ -387,11 +451,12 @@ namespace Deepfall
         static StackPanel Header(string header, string? detail)
         {
             var p = Stack(new TextBlock { Text = header, FontSize = 14, TextWrapping = TextWrapping.Wrap });
-            if (detail != null) p.Children.Add(new TextBlock { Text = detail, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0) });
+            if (detail != null) p.Children.Add(Small(detail));
             return p;
         }
         static TextBlock Subtitle(string text) => new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 8) };
         static TextBlock Note(string text) => new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(0, 2, 0, 6) };
+        static TextBlock Small(string text) => new TextBlock { Text = text, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0) };
         static StackPanel Stack(params UIElement[] items) { var p = new StackPanel(); foreach (var i in items) p.Children.Add(i); return p; }
         static StackPanel Row(params UIElement[] items)
         {

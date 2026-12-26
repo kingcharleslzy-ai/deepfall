@@ -177,11 +177,11 @@ namespace Deepfall
             return true;
         }
 
-        // A child of a job of its own (cancelling ends it and its children, never the engine's npm), without the key, its output in the host log.
+        // A child of a job of its own (cancelling ends it and its children, never the engine's npm), without any key, its output in the host log.
         static async Task<int> Exec(string exe, string[] args, Action tick, CancellationToken stop)
         {
             var start = new ProcessStartInfo(exe, string.Join(" ", args.Select(Host.Quote))) { WorkingDirectory = Path.GetDirectoryName(exe)! };
-            start.EnvironmentVariables.Remove("DEEPSEEK_API_KEY");
+            Maker.DropKeys(start.EnvironmentVariables);
             return await Exec(start, officeJob, tick, stop);
         }
         static async Task<int> Exec(ProcessStartInfo start, IntPtr job, Action tick, CancellationToken stop)
@@ -201,7 +201,7 @@ namespace Deepfall
                 "--userconfig", Path.Combine(root, "npmrc"), "--globalconfig", Path.Combine(root, "npmrc-global") };
             var start = new ProcessStartInfo(Path.Combine(node, "node.exe"), string.Join(" ", args.Select(Host.Quote))) { WorkingDirectory = root };
             var env = start.EnvironmentVariables;
-            env.Remove("DEEPSEEK_API_KEY");
+            Maker.DropKeys(env);
             env["PATH"] = node + ";" + env["PATH"];
             // .NET downloads through the system proxy, npm only through its own setting: the system's proxy for this
             // registry goes to this one npm, unless the user set one; a direct connection passes nothing.
