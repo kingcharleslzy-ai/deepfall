@@ -15,10 +15,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20.dmg%20%C2%B7%20about%2012.5%20MB-0A84FF?style=for-the-badge&logo=apple&logoColor=white" height="48" alt="Download for Mac (.dmg, about 12.5 MB)"></a>
+  <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20.dmg%20%C2%B7%20about%2012.8%20MB-0A84FF?style=for-the-badge&logo=apple&logoColor=white" height="48" alt="Download for Mac (.dmg, about 12.8 MB)"></a>
   <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20.exe%20%C2%B7%20about%2022%20MB-0078D4?style=for-the-badge" height="48" alt="Download for Windows (.exe, about 22 MB)"></a>
   <br>
-  <sub>Both buttons open the same release page: on a Mac pick <code>Deepfall-&lt;version&gt;.dmg</code>, on Windows pick <code>Deepfall-Setup-win-x64.exe</code> (a portable build of about 14 MB is there too)</sub>
+  <sub>Both buttons open the same release page: on a Mac pick <code>Deepfall-&lt;version&gt;.dmg</code>, on Windows pick <code>Deepfall-Setup-win-x64.exe</code> (a portable build of about 14.5 MB is there too)</sub>
   <br>
   <sub>If the first run on Windows shows “Windows protected your PC”, click More info → Run anyway; see <a href="#windows">Windows</a></sub>
 </p>
@@ -105,10 +105,10 @@ You need no administrator rights, and nothing else has to be installed first. Ev
 
 | Your computer | Download | Size |
 | --- | --- | --- |
-| Mac (macOS 15.4+, Apple Silicon or Intel) | `Deepfall-<version>.dmg`, see [Option 1](#option-1-recommended-no-terminal-download-the-dmg) | about 12.5 MB |
+| Mac (macOS 15.4+, Apple Silicon or Intel) | `Deepfall-<version>.dmg`, see [Option 1](#option-1-recommended-no-terminal-download-the-dmg) | about 12.8 MB |
 | Mac, if you prefer Terminal | one command, see [Option 2](#option-2-command-line) | — |
 | Windows 10/11 (x64) | `Deepfall-Setup-win-x64.exe`, see [Windows](#windows) | about 22 MB |
-| Windows, without installing | portable `DeepfallApp-win-Portable.zip` | about 14 MB |
+| Windows, without installing | portable `DeepfallApp-win-Portable.zip` | about 14.5 MB |
 
 In mainland China it installs without a proxy: it downloads from the official source or a public mirror, whichever is faster, and checks every file against a locked list.
 

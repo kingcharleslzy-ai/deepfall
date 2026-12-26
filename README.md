@@ -15,10 +15,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20.dmg%20%C2%B7%20%E7%BA%A6%2012.5%20MB-0A84FF?style=for-the-badge&logo=apple&logoColor=white" height="48" alt="下载 Mac 版（.dmg，约 12.5 MB）"></a>
+  <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20.dmg%20%C2%B7%20%E7%BA%A6%2012.8%20MB-0A84FF?style=for-the-badge&logo=apple&logoColor=white" height="48" alt="下载 Mac 版（.dmg，约 12.8 MB）"></a>
   <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20.exe%20%C2%B7%20%E7%BA%A6%2022%20MB-0078D4?style=for-the-badge" height="48" alt="下载 Windows 版（.exe，约 22 MB）"></a>
   <br>
-  <sub>两个按钮都打开同一个发布页：Mac 点 <code>Deepfall-版本号.dmg</code>，Windows 点 <code>Deepfall-Setup-win-x64.exe</code>（另有约 14 MB 免安装便携版）</sub>
+  <sub>两个按钮都打开同一个发布页：Mac 点 <code>Deepfall-版本号.dmg</code>，Windows 点 <code>Deepfall-Setup-win-x64.exe</code>（另有约 14.5 MB 免安装便携版）</sub>
   <br>
   <sub>Windows 首次运行若提示“Windows 已保护你的电脑”，点「更多信息 → 仍要运行」，见 <a href="#windows-版">Windows 版</a></sub>
 </p>
@@ -27,7 +27,7 @@
   <a href="README.en.md"><strong>English</strong></a>　·　<a href="#安装">安装</a>　·　<a href="#权限和隐私">隐私</a>　·　<a href="#常见问题">常见问题</a>　·　<a href="CHANGELOG.md">更新记录</a>　·　<a href="https://github.com/kingcharleslzy-ai/deepfall/issues/new">反馈</a>
 </p>
 
-- **Mac 和 Windows 都是原生应用。** Mac 版是带 Apple Developer ID 签名、经苹果公证的 `.dmg`，约 12.5 MB，Apple 芯片和 Intel 通用；Windows 10／11（x64）安装包约 22 MB，也有约 14 MB 的免安装便携版。双击就装，不用终端，也不用管理员权限。
+- **Mac 和 Windows 都是原生应用。** Mac 版是带 Apple Developer ID 签名、经苹果公证的 `.dmg`，约 12.8 MB，Apple 芯片和 Intel 通用；Windows 10／11（x64）安装包约 22 MB，也有约 14.5 MB 的免安装便携版。双击就装，不用终端，也不用管理员权限。
 - **国内不开代理也能装好。** 第一次准备后台、安装扩展时，它先各试几秒官方源和国内公共镜像（npmmirror），从快的那个下，下不动自动换，每个文件都按锁定清单校验。
 - **专为 DeepSeek Flash 调优的中文桌控。** 中文界面，直接说中文就行，也可以[换成英文](#界面语言)；默认就用它，点得准、跑得快，你一接手它就让。也可以[换成你自己的 GPT、Gemini 或 Kimi](#换成-gptgemini-或-kimi)。
 - **干活过程看得见，随时能改口、能叫停。** 标题栏实时显示模型对这一步的说明和「第 N 步 · 已用 X 秒」；再说一句就按新要求接着做，说“停”或点“停止”就停。
@@ -68,7 +68,7 @@
 
 - **说人话就行。** 按快捷键直接开口，或点一下小窗打字。Chrome、WPS、Finder 和其他桌面应用，它自己点、自己输、自己核对。
 - **不跟你抢鼠标。** 你在别的应用里动鼠标、滚动、打字，它照常干活；你一碰它正在操作的那个应用，它立刻停手让给你，等你停手 3 秒，重新看一遍窗口再接着做。
-- **下载即用，不动你的环境。** Mac 是一个约 12.5 MB 的 `.dmg`，拖进“应用程序”双击打开；Windows 是一个约 22 MB 的安装包，双击装好。新手引导自动装好后台。独立后台、独立数据目录、零监听端口，日常 DSH 里的插件、钩子和补丁它一概不加载。
+- **下载即用，不动你的环境。** Mac 是一个约 12.8 MB 的 `.dmg`，拖进“应用程序”双击打开；Windows 是一个约 22 MB 的安装包，双击装好。新手引导自动装好后台。独立后台、独立数据目录、零监听端口，日常 DSH 里的插件、钩子和补丁它一概不加载。
 
 <p align="center">
   <img src="assets/09-hero-workspace.png" width="100%" alt="Deepfall 实拍：屏幕顶部的小窗显示“执行中”和红色“停止”按钮，下方浏览器正在自动搜索资料">
@@ -111,14 +111,14 @@ Deepfall 自带一个无界面的专用 [DeepSeek Harness](https://github.com/de
 
 | 你的电脑 | 下载这个 | 大小 |
 | --- | --- | --- |
-| Mac（macOS 15.4+，Apple 芯片或 Intel） | `Deepfall-版本号.dmg`，见[方式一](#方式一推荐零终端下载-dmg) | 约 12.5 MB |
+| Mac（macOS 15.4+，Apple 芯片或 Intel） | `Deepfall-版本号.dmg`，见[方式一](#方式一推荐零终端下载-dmg) | 约 12.8 MB |
 | Mac，习惯用终端 | 一行命令，见[方式二](#方式二命令行安装) | — |
 | Windows 10／11（x64） | `Deepfall-Setup-win-x64.exe`，见 [Windows 版](#windows-版) | 约 22 MB |
-| Windows，不想安装 | 便携版 `DeepfallApp-win-Portable.zip` | 约 14 MB |
+| Windows，不想安装 | 便携版 `DeepfallApp-win-Portable.zip` | 约 14.5 MB |
 
 ### 方式一（推荐，零终端）：下载 `.dmg`
 
-1. 打开 [最新发布页](https://github.com/kingcharleslzy-ai/deepfall/releases/latest)，下载里面的 **`.dmg` 安装包**（文件名是 `Deepfall-版本号.dmg`，约 12.5 MB，Apple Silicon 与 Intel 通用）。安装包带 Apple Developer ID 签名并通过苹果官方公证，双击打开不会被系统拦截。
+1. 打开 [最新发布页](https://github.com/kingcharleslzy-ai/deepfall/releases/latest)，下载里面的 **`.dmg` 安装包**（文件名是 `Deepfall-版本号.dmg`，约 12.8 MB，Apple Silicon 与 Intel 通用）。安装包带 Apple Developer ID 签名并通过苹果官方公证，双击打开不会被系统拦截。
 2. 打开 `.dmg`，把 `Deepfall` 拖进“应用程序”，再双击打开。
 3. 第一次安装就跟着 6 步新手引导走完：引导会联网自动装好专用后台（新电脑没装过 DSH 或 Node.js 也会自动装好，视网络 1～5 分钟，国内不开代理也会自动挑快的源，不碰你的日常 DSH），帮你连上模型（默认 DeepSeek）、打开系统权限（桌面、文稿、下载文件夹可以顺手一键授权，也可以跳过）、选好唤醒快捷键、可选装上「办公文档直编」，最后试跑一句。从旧版升级的，双击打开新应用一次即可，见下面的[从旧版升级](#从旧版升级)。
 
@@ -140,7 +140,7 @@ curl -fsSL https://github.com/kingcharleslzy-ai/deepfall/releases/latest/downloa
 
 支持 Windows 10 和 Windows 11 的 64 位（x64）电脑，装在当前用户下，不需要管理员权限，也不用另装 Node.js 或 DSH。
 
-1. 打开 [最新发布页](https://github.com/kingcharleslzy-ai/deepfall/releases/latest)，下载 **`Deepfall-Setup-win-x64.exe`**（约 22 MB）。不想安装的，也可以下载约 14 MB 的免安装便携版 `DeepfallApp-win-Portable.zip`，解压后运行里面的 `Deepfall.exe`。
+1. 打开 [最新发布页](https://github.com/kingcharleslzy-ai/deepfall/releases/latest)，下载 **`Deepfall-Setup-win-x64.exe`**（约 22 MB）。不想安装的，也可以下载约 14.5 MB 的免安装便携版 `DeepfallApp-win-Portable.zip`，解压后运行里面的 `Deepfall.exe`。
 2. 双击安装。安装包是开源构建，暂时没有 Windows 商业代码签名，第一次运行如果出现“Windows 已保护你的电脑”，点 **「更多信息 → 仍要运行」** 即可。
 3. 装好后右下角托盘出现 Deepfall 图标，桌面上是蓝铃。按 <kbd>Alt</kbd> + <kbd>空格</kbd> 或点蓝铃开始说话、打字；托盘图标和右键蓝铃是同一份菜单：显示或收起小窗、看看我在忙啥、继续任务、停止当前任务、切回极简胶囊、设置…、重启后台、退出 Deepfall。
 
