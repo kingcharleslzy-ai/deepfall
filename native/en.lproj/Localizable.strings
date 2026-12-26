@@ -188,7 +188,7 @@
 "辅助功能" = "Accessibility";
 "替你点按和输入。" = "Lets it click and type for you. ";
 "屏幕录制" = "Screen Recording";
-"看清屏幕才知道点哪。在列表里打开 DSH Computer Use。" = "It needs to see the screen to know where to click. In the list, turn on DSH Computer Use, the helper Deepfall works through.";
+"看清屏幕才知道点哪。在列表里打开 DSH Computer Use；列表里没有，就把旁边提示里的图标拖进去。" = "Shows it where to click. Turn on DSH Computer Use in the list. Not there? Drag its icon in from the tip next to it.";
 "麦克风" = "Microphone";
 "听你说话，列表里是 Deepfall。只打字可以先跳过。" = "So it can hear you. It's listed as Deepfall. Skip it if you'd rather type.";
 "已允许" = "Allowed";
@@ -217,7 +217,7 @@
 "可选一步：装上后可直接精准排版 Word、写带公式的 Excel、改 PPT，约需 30 秒，以后随时可在设置 › 体验里装卸。" = "Optional. With this, Deepfall can format Word documents, write Excel formulas and edit PowerPoint slides right in the file. It takes about 30 seconds. You can add or remove it any time in Settings › Experience.";
 "顺手安装" = "Install this too";
 "暂不安装，立即开始" = "Skip for now";
-"下载约 40 MB，只放在它自己的文件夹里，不碰系统 Python。" = "About 40 MB, in its own folder, away from the system Python.";
+"下载约 40 MB，占用约 120 MB，只放在它自己的文件夹里，不碰系统 Python。" = "About a 40 MB download that takes about 120 MB, in its own folder, away from the system Python.";
 "装好后后台会自动重启一次，回到这里继续。" = "Deepfall restarts once when it's done, then brings you back here.";
 "已就绪，约 {大小} MB" = "All set, about {大小} MB";
 "试跑一句" = "Try it";

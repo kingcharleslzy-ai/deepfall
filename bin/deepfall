@@ -105,7 +105,8 @@ install)
   mkdir -p "$(dirname "$plist")" "$home/logs" || exit 1
   keep=new; [ -f "$plist" ] && keep=keep
   # Absolute paths only: launchd expands neither ~ nor $HOME. No key value is
-  # written, only the keychain item's name. No KeepAlive: quitting is final.
+  # written, only the keychain item's name. No KeepAlive: quitting is final. Run by the signed app, the item is named
+  # after it in System Settings and its notices, not after the certificate's owner.
   { cat <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -122,7 +123,8 @@ EOF
     env_row DEEPFALL_NODE_DIR "$node"; env_row DEEPFALL_KEYCHAIN_SERVICE "$DEEPFALL_KEYCHAIN_SERVICE"
     cat <<EOF
 </dict>
-<key>RunAtLoad</key><true/>
+<key>RunAtLoad</key><true/>${app:+
+<key>AssociatedBundleIdentifiers</key><string>app.deepfall.panel</string>}
 <key>StandardOutPath</key><string>$(xml "$log")</string>
 <key>StandardErrorPath</key><string>$(xml "$log")</string>
 </dict></plist>
@@ -192,7 +194,8 @@ office)
   # The optional office extension Settings installs: its own Python 3.14 from python-build-standalone, checked against
   # the SHA-256 that project publishes, and the packages pinned in src/office.txt, each checked by pip against PyPI's;
   # wheels only, so nothing compiles and the system's /usr/bin/python3 never runs. Each download comes from whichever of
-  # the official source and the public domestic mirrors first sends 64 KB, the next on failure. No key reaches it.
+  # the official source and the public domestic mirrors first sends 64 KB, or in English from the official one, the next
+  # on failure. No key reaches it.
   venv="${DEEPFALL_OFFICE_VENV:-$HOME/.local/share/deepfall/office-venv}"; part="$venv.part"; olog="$home/logs/office.log"
   case "$2" in
   uninstall) rm -rf "$venv" "$part" && say "已卸载办公文档直编。" "Removed. Deepfall won't edit Office files in place anymore."; exit ;;
@@ -205,8 +208,8 @@ office)
   mkdir -p "$home/logs" && rm -rf "$part" && mkdir -p "$part/py" || fail "建不了文件夹 $part" "Couldn't make the folder $part"
   : >"$olog"; pid=
   trap '[ -z "$pid" ] || kill $pid 2>/dev/null; rm -rf "$part"; say "已取消。" "Canceled."; exit 1' INT TERM
-  # The sources by who answered first, then the rest in the given order.
-  order() { p=$1; shift; : >"$part/won"; for s; do { curl -fsL -r 0-65535 --max-time 4 -o /dev/null "$s$p" && echo "$s" >>"$part/won"; } & done; wait
+  # The sources by who answered first, then the rest in the given order; in English as given, the official one first.
+  order() { p=$1; shift; [ "$DEEPFALL_LANG" != en ] || { printf '%s\n' "$@"; return; }; : >"$part/won"; for s; do { curl -fsL -r 0-65535 --max-time 4 -o /dev/null "$s$p" && echo "$s" >>"$part/won"; } & done; wait
     { cat "$part/won"; printf '%s\n' "$@"; } | awk '!seen[$0]++'; }
   step() { from=$(echo "$4" | cut -d/ -f3); echo "DEEPFALL_PROGRESS:$1:$(say "$2（${from}）" "$3 ($from)")"; }
   case $(uname -m) in

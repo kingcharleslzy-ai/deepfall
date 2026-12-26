@@ -334,7 +334,7 @@ var dfOpen = async (query, path, quiet) => {
   // An app whose focus is on no window does answer; DSH can neither show it nor bring it forward, so the system will.
   // Not so once its window was closed below: that may have been its last, and the app on its way out.
   let stray = false, tree
-  const strays = e => stray = dfNoWindow(e), answers = () => app.getAccessibilityTree({ maxDepth: 1 }).then(t => !!(tree = t), e => strays(e) && !reopened)
+  const strays = e => stray = dfNoWindow(e), answers = () => app.getAccessibilityTree({ maxDepth: 1 }).then(t => (stray = false, !!(tree = t)), e => strays(e) && !reopened)
   const gone = async () => !(await cua.listApps()).some(a => a.pid === pid)
   const steady = async () => {
     if (!pid || await answers()) return
@@ -366,9 +366,18 @@ var dfOpen = async (query, path, quiet) => {
   }
   if (path !== undefined) await open(path)
   else {
-    const past = e => { if (!strays(e)) throw e }, seen = ws => ws.some(w => w.isOnScreen), ws = await app.getWindows()
-    // show() brings back a window that is minimized (in the tree) or in another Space, and waits for the first one of an app
-    // just started (no tree read). With none to bring back it asks as the Dock does, then waits 30 s on an app that opens none.
+    const past = e => { if (!strays(e)) throw e }, seen = ws => ws.some(w => w.isOnScreen)
+    let ws = await app.getWindows()
+    // An app just started shows its first window when it is ready, soon or late: no longer starting once it answers and neither
+    // its menus nor its windows have changed for 2 s, or 8 s with a window made and not shown yet; 30 s at most.
+    if (!pid && ${!win}) for (let last, since = Date.now(), end = since + 30000; !seen(ws) && Date.now() < end; ws = await app.getWindows()) {
+      const now = await answers() && tree + JSON.stringify(ws)
+      if (!now || now !== last) { last = now; since = Date.now() }
+      else if (Date.now() - since >= (ws.some(w => w.bounds.width >= 160 && w.bounds.height >= 120) ? 8000 : 2000)) break
+      await new Promise(r => setTimeout(r, 200))
+    }
+    // show() brings back a window that is minimized (in the tree) or in another Space. With none to bring back it asks as the
+    // Dock does, then waits 30 s on an app that opens none.
     const none = tree && !seen(ws) && !/\bAXWindow\b/.test(tree) && !ws.some(w => w.onCurrentSpace === false)
     if (!stray && !none && !seen(ws)) await app.show().catch(past)
     // Asked even when it cannot succeed: it waits until the user's keyboard is quiet, and a hidden app is back with its windows.

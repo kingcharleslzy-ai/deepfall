@@ -74,6 +74,19 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
     }
     func windowWillClose(_ notification: Notification) { setup.watch(false) }
 
+    // Once the microphone prompt is answered, the window comes back over the System Settings the grants before it opened,
+    // after the system has put its own app back in front; not when the user has gone on to another app meanwhile.
+    func open(_ pane: String) {
+        let there = NSWorkspace.shared.menuBarOwningApplication
+        setup.open(pane) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                guard let self, self.window.isVisible, let now = NSWorkspace.shared.menuBarOwningApplication,
+                      now == there || now.bundleIdentifier == "com.apple.systempreferences" else { return }
+                Setup.present(self.window, size: Onboarding.size, center: &self.centre)
+            }
+        }
+    }
+
     func next() {
         guard OnboardingFlow.gate(card, setup) == nil, busy.isEmpty else { return }
         // Kept for the host about to start; a running one hears it now.
@@ -522,7 +535,7 @@ struct OnboardingView: View {
     var permissions: some View {
         let rows: [(String, String, String, Bool, String)] = [
             ("accessibility", tr("辅助功能"), tr("替你点按和输入。") + Setup.controlHint, setup.accessibility, "Privacy_Accessibility"),
-            ("rectangle.dashed.badge.record", tr("屏幕录制"), tr("看清屏幕才知道点哪。在列表里打开 DSH Computer Use。"), setup.screenRecording, "Privacy_ScreenCapture"),
+            ("rectangle.dashed.badge.record", tr("屏幕录制"), tr("看清屏幕才知道点哪。在列表里打开 DSH Computer Use；列表里没有，就把旁边提示里的图标拖进去。"), setup.screenRecording, "Privacy_ScreenCapture"),
             ("mic", tr("麦克风"), tr("听你说话，列表里是 Deepfall。只打字可以先跳过。"), setup.microphone == .authorized, "Privacy_Microphone")]
         let first = rows.firstIndex { !$0.3 }
         return VStack(spacing: 10) {
@@ -540,9 +553,9 @@ struct OnboardingView: View {
                     Spacer()
                     if r.3 { Text(tr("已允许")).foregroundStyle(.green) }
                     else if i == first {
-                        Button(r.4 == "Privacy_Microphone" && setup.microphone == .notDetermined ? tr("允许") : tr("去系统设置开启")) { setup.open(r.4) }
+                        Button(r.4 == "Privacy_Microphone" && setup.microphone == .notDetermined ? tr("允许") : tr("去系统设置开启")) { flow.open(r.4) }
                             .buttonStyle(.borderedProminent).tint(whaleBlue)
-                    } else { Button(tr("未允许 · 打开")) { setup.open(r.4) }.buttonStyle(.link) }
+                    } else { Button(tr("未允许 · 打开")) { flow.open(r.4) }.buttonStyle(.link) }
                 }
                 .padding(.horizontal, 16).padding(.vertical, r.3 || i != first ? 10 : 16)
                 .background(RoundedRectangle(cornerRadius: 12).fill(r.3 ? Color.green.opacity(0.08) : Color.secondary.opacity(i == first ? 0.1 : 0.05)))
@@ -648,7 +661,7 @@ struct OfficeStep: View {
                 Button(tr("顺手安装")) { model.office("install", reopen: nil) }
                     .buttonStyle(.borderedProminent).tint(whaleBlue).controlSize(.large)
                 Button(tr("暂不安装，立即开始")) { next() }.keyboardShortcut(.defaultAction).controlSize(.large)
-                Text(tr("下载约 40 MB，只放在它自己的文件夹里，不碰系统 Python。")).font(.caption).foregroundStyle(.secondary)
+                Text(tr("下载约 40 MB，占用约 120 MB，只放在它自己的文件夹里，不碰系统 Python。")).font(.caption).foregroundStyle(.secondary)
             }
         }.frame(maxWidth: 420).onAppear { if model.officeJob == nil { model.officeSize() } }
     }

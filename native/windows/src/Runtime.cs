@@ -124,7 +124,7 @@ namespace Deepfall
 
         // The optional office extension (Settings › 体验): its own Python 3.14 from python-build-standalone, checked against
         // the SHA-256 that project publishes, and the packages pinned in the plugin's src/office.txt, each checked by pip
-        // against PyPI's; wheels only. Beside Runtime, shared by the installed and the portable app; uninstalling the app keeps it.
+        // against PyPI's; wheels only. In English the official source always goes first. Beside Runtime, shared by the installed and the portable app; uninstalling the app keeps it.
         public static string Office => Environment.GetEnvironmentVariable("DEEPFALL_OFFICE_VENV") is string v && v != "" ? v : Path.Combine(Paths.Local, "Deepfall", "office-venv");
         const string Python = "20261215/cpython-3.14.11%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz";
         const string PythonSha = "2f672c11688b2da2978d8cdad544ae6b8260e015a913f0890b57855da0d7a69d";
@@ -142,7 +142,7 @@ namespace Deepfall
                 var clock = Stopwatch.StartNew();
                 var tgz = Path.Combine(part, "python.tar.gz");
                 FormattableString? why = null;
-                foreach (var s in await Order(PythonSources, Python, stop))
+                foreach (var s in await Order(PythonSources, Python, stop, Lang.Now == Lang.English))
                 {
                     try { await Fetch(s + Python, tgz, got => say($"安装中：下载 Python 3.14（{new Uri(s).Host}），已下 {got / 1e6:0.0} / 23.8 MB，已用 {clock.Elapsed.TotalSeconds:0} 秒"), stop); }
                     catch (Exception e) when (!stop.IsCancellationRequested) { why = Refusal.Of(e); continue; }
@@ -155,7 +155,7 @@ namespace Deepfall
                 if (await Exec(Path.Combine(Environment.SystemDirectory, "tar.exe"), new[] { "-xzf", tgz, "-C", part }, () => { }, stop) != 0) throw new Refusal($"Python 解压失败");
                 var python = Path.Combine(part, "python", "python.exe");
                 var installed = false;
-                foreach (var index in await Order(Indexes, "lxml/", stop))
+                foreach (var index in await Order(Indexes, "lxml/", stop, Lang.Now == Lang.English))
                     if (await Exec(python, new[] { "-I", "-m", "pip", "--isolated", "install", "--disable-pip-version-check", "--no-input", "--only-binary", ":all:", "--require-hashes",
                         "--no-warn-script-location", "--progress-bar", "off", "--timeout", "15", "--retries", "1", "--cache-dir", Path.Combine(part, "cache"), "-i", index, "-r", requirements },
                         () => say($"安装中：Word、Excel、PPT 组件（{new Uri(index).Host}），已用 {clock.Elapsed.TotalSeconds:0} 秒"), stop) == 0) { installed = true; break; }
@@ -213,11 +213,12 @@ namespace Deepfall
         }
 
         // The source that starts sending the first 64 KB of a real file first; neither within 4 s keeps the given order.
-        // Only an order: a failed download still tries the other. DEEPFALL_MIRROR=official or npmmirror names the first.
-        static async Task<string[]> Order(string[] sources, string path, CancellationToken stop)
+        // Only an order: a failed download still tries the other. `given` skips the race. DEEPFALL_MIRROR=official or npmmirror names the first.
+        static async Task<string[]> Order(string[] sources, string path, CancellationToken stop, bool given = false)
         {
             var pick = Environment.GetEnvironmentVariable("DEEPFALL_MIRROR");
             if (pick == "official" || pick == "npmmirror") return pick == "official" ? sources : new[] { sources[1], sources[0] };
+            if (given) return sources;
             using var race = CancellationTokenSource.CreateLinkedTokenSource(stop);
             var probes = sources.Select(async s =>
             {

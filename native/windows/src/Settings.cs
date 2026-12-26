@@ -116,7 +116,7 @@ namespace Deepfall
             var guideRow = Row(guideAct, guideSkip);
             guideRow.Margin = new Thickness(0, 8, 0, 0);
             guide = new Ui.Card { Margin = new Thickness(0, 0, 0, 4), Visibility = Visibility.Collapsed, Content = Stack(Header("可选：办公文档直编（Word / Excel / PPT）",
-                "装上后可直接精准排版 Word、写带公式的 Excel、改 PPT，约需 30 秒，以后随时可在「体验」页装卸。等运行环境 1/3～3/3 准备好后点「顺手安装」，也可以跳过直接用"), guideNote, guideRow) };
+                "装上后可直接精准排版 Word、写带公式的 Excel、改 PPT。下载约 35 MB，占用约 110 MB，约需 30 秒，以后随时可在「体验」页装卸。等运行环境 1/3～3/3 准备好后点「顺手安装」，也可以跳过直接用"), guideNote, guideRow) };
             foreach (var (choice, button) in themes) button.Checked += (_, __) => { if (choice != panel.ThemeChoice) panel.SetTheme(choice); };
             foreach (var (choice, button) in petSizes) button.Checked += (_, __) => { if (choice != panel.PetSize) panel.PetSize = choice; };
             foreach (var (choice, button) in barSizes) button.Checked += (_, __) => { if (choice != panel.BarSize) panel.BarSize = choice; };

@@ -439,9 +439,9 @@ final class Setup: ObservableObject {
         if v.majorVersion == 27, v.minorVersion < 3 { return tr("在「设备控制和数据访问」里打开 DSH Computer Use。") }
         return tr("系统可能打开「系统与 App 保护覆盖」：找到 DSH Computer Use，按需选择允许控制的应用；屏幕录制需另开。也可手动前往「系统设置 → 隐私与安全性」。")
     }
-    func open(_ pane: String) {
+    func open(_ pane: String, answered: @escaping () -> Void = {}) {
         if pane == "Privacy_Microphone", microphone == .notDetermined {
-            AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { self.refresh() } }
+            AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { self.refresh(); answered() } }
             return
         }
         // Bridged, the host has DSH request exactly the clicked grant and show its drag guide beside
