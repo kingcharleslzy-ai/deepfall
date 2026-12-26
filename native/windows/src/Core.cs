@@ -1,10 +1,12 @@
-// Plain logic with no window or device: paths, the panel's preferences and theme choice, clearing the way
-// for the plugin install, the recording format, speech segmentation, the pipe's lines and the yield target.
+// Plain logic with no window or device: paths, the language, the panel's preferences and theme choice, clearing the
+// way for the plugin install, the recording format, speech segmentation, the pipe's lines and the yield target.
 // The offline tests compile this file alone.
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Resources;
 using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -28,6 +30,30 @@ namespace Deepfall
             Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar).StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
+    // The interface's language. A sentence stays in Chinese where it is used and is its own key: the Chinese interface shows it as
+    // it is, the English one shows what English.restext (.NET's string resources, inside the exe) has for it, or the Chinese while
+    // that has none. A sentence with something in it is written $"…" and passed on like that, so it is put into words only when
+    // shown and a switch reaches what is already on screen.
+    public static class Lang
+    {
+        public const string Follow = "system", Chinese = "zh", English = "en";
+        // Windows' own display language, read before a choice here changes what .NET speaks.
+        static readonly CultureInfo own = CultureInfo.CurrentUICulture;
+        static readonly ResourceManager english = new ResourceManager("English", typeof(Lang).Assembly);
+        // "zh" or "en", as the host takes it.
+        public static string Now { get; private set; } = Chinese;
+        public static string Normalize(string? choice) => choice == Chinese || choice == English ? choice! : Follow;
+        // Following Windows: any Chinese is Chinese, everything else English. .NET's own words (a text box's menu, a network error) go along.
+        public static void Use(string? choice)
+        {
+            Now = Normalize(choice) != Follow ? choice! : own.TwoLetterISOLanguageName == "zh" ? Chinese : English;
+            CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = Now == English ? new CultureInfo("en-US") : own;
+        }
+        public static string Of(string sentence) => Now == English ? english.GetString(sentence, CultureInfo.InvariantCulture) ?? sentence : sentence;
+        public static string T(FormattableString? sentence) => sentence == null ? "" : string.Format(Now == English ? CultureInfo.InvariantCulture : CultureInfo.CurrentCulture,
+            Of(sentence.Format), sentence.GetArguments().Select(a => a is FormattableString inner ? T(inner) : a).ToArray());
+    }
+
     // What the panel keeps in panel.json. A file from an older version lacks newer keys: they take these defaults.
     public sealed class Prefs
     {
@@ -35,6 +61,8 @@ namespace Deepfall
         public bool Onboarded;
         public List<string> History = new List<string>();
         public string Theme = Deepfall.Theme.Follow;
+        // "system", "zh" or "en": a first start follows Windows; a file from before the choice stays in the Chinese it had.
+        public string? Language;
         // The look on the desktop: "bluebell" (the default, for upgrades too), "capsule" or "skin:<id>"; whether the pet moves; where it was put.
         public string Appearance = "bluebell";
         public bool MascotAnimate = true;
@@ -48,7 +76,11 @@ namespace Deepfall
         // Start at sign-in as the user last chose in the installed app: on from the first start, off only by its switch.
         // Kept through an uninstall, which removes the Run entry, so an install again puts it back. Unknown in older files.
         public bool? StartAtSignIn;
-        public static Prefs Load(string? path = null) { try { return JsonConvert.DeserializeObject<Prefs>(File.ReadAllText(path ?? Paths.Prefs)) ?? new Prefs(); } catch { return new Prefs(); } }
+        public static Prefs Load(string? path = null)
+        {
+            try { if (JsonConvert.DeserializeObject<Prefs>(File.ReadAllText(path ?? Paths.Prefs)) is Prefs kept) { kept.Language ??= Lang.Chinese; return kept; } } catch { }
+            return new Prefs { Language = Lang.Follow };
+        }
         public void Save(string? path = null) { try { File.WriteAllText(path ?? Paths.Prefs, JsonConvert.SerializeObject(this, Formatting.Indented)); } catch (IOException) { } }
     }
 
@@ -264,14 +296,14 @@ namespace Deepfall
             new Maker("kimi", "Kimi", "Kimi", ".kimi", "DEEPFALL_KIMI_API_KEY", "https://api.kimi.com/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.com/code/console")),
             new Maker("kimi", "Kimi", "Kimi", ".kimi-intl", "DEEPFALL_KIMI_INTL_API_KEY", "https://api.kimi.ai/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.ai/code/console")),
         };
-        public string Place => Target.EndsWith("-intl") ? "海外" : "国内";   // which of Kimi's two
+        public FormattableString Place => Target.EndsWith("-intl") ? $"海外" : (FormattableString)$"国内";   // which of Kimi's two
         public bool Stored => !string.IsNullOrEmpty(Native.ReadSecret(Target));
         // A maker by its id: of Kimi's two, the one with a key, else the first.
         public static Maker? Of(string? id) => All.FirstOrDefault(m => m.Id == id && m.Stored) ?? All.FirstOrDefault(m => m.Id == id);
         // What the model-list call's answer says against the key, null when it is good: 402 and 429 are a good key with nothing
         // left on it, or asked too often.
-        public string Unknown => Company + " 不认这把 Key，看看是不是没复制全，或者已经删掉了。";
-        public string? Refusal(int status, string body)
+        public FormattableString Unknown => $"{Company} 不认这把 Key，看看是不是没复制全，或者已经删掉了。";
+        public FormattableString? Refusal(int status, string body)
         {
             if (status is 200 or 402 or 429) return null;
             JObject? error = null;
@@ -280,8 +312,8 @@ namespace Deepfall
             // Google uses the one status for a region and for a project without billing: only its message tells them apart.
             var held = error?["status"]?.ToString() == "FAILED_PRECONDITION";
             if (error?["code"]?.ToString() == "unsupported_country_region_territory" || held && error?["message"]?.ToString().Contains("location") == true)
-                return Company + " 说你现在的网络所在地区用不了，换个网络再试。";
-            return status == 403 || held ? "被 " + Company + " 拒绝了，去它的平台看看这把 Key 的权限。" : Company + " 暂时没回应（" + status + "），过一会儿再试。";
+                return $"{Company} 说你现在的网络所在地区用不了，换个网络再试。";
+            return status == 403 || held ? $"被 {Company} 拒绝了，去它的平台看看这把 Key 的权限。" : (FormattableString)$"{Company} 暂时没回应（{status}），过一会儿再试。";
         }
         // Before a child starts: none of these variables left over from the user's own environment, nor DSH's other address for
         // DeepSeek, which would get the DeepSeek key and the recordings.

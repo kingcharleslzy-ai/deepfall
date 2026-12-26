@@ -55,14 +55,17 @@ namespace Deepfall
         (int x, int y, Native.Rect at)? press;
         IntPtr hwnd;
 
+        // What a screen reader says of it, in the language in use.
+        public void Words() { Title = Lang.Of("Deepfall 桌宠"); AutomationProperties.SetName(this, Lang.Of("Deepfall 桌宠，点一下输入指令")); }
+
         public Mascot(string dir, Skin skin, PetPlace place, Func<bool> motion, Func<bool> held, ContextMenu menu, double zoom = 1)
         {
             (Dir, this.skin, this.place, this.motion, this.held, this.zoom) = (dir, skin, place, motion, held, zoom);
-            Title = "Deepfall 桌宠"; Width = Math.Round(skin.Width * zoom); Height = Math.Round(skin.Height * zoom); ContextMenu = menu;
+            Width = Math.Round(skin.Width * zoom); Height = Math.Round(skin.Height * zoom); ContextMenu = menu;
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
             Topmost = true; ShowInTaskbar = false; ShowActivated = false;
             RenderOptions.SetBitmapScalingMode(pic, BitmapScalingMode.HighQuality);
-            AutomationProperties.SetName(this, "Deepfall 桌宠，点一下输入指令");
+            Words();
             Content = pic;
             pic.RenderTransform = new TransformGroup { Children = { flip, turn } };
             // The tray icon's way: the pet takes the foreground for its menu, so Esc or a click anywhere else closes it.
@@ -419,7 +422,7 @@ namespace Deepfall
             using var f = File.OpenRead(c.File);
             var b = new PngBitmapDecoder(f, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0];
             var (x, y, w, h) = c.Cell(c.Count - 1);
-            if (b.PixelWidth < x + w || b.PixelHeight < y + h) throw new Refusal("网格比图片大");
+            if (b.PixelWidth < x + w || b.PixelHeight < y + h) throw new Refusal($"网格比图片大");
             var pixels = new byte[b.PixelWidth * b.PixelHeight * 4];
             new FormatConvertedBitmap(b, PixelFormats.Pbgra32, null, 0).CopyPixels(pixels, b.PixelWidth * 4, 0);
             var grid = BitmapSource.Create(b.PixelWidth, b.PixelHeight, b.DpiX, b.DpiY, PixelFormats.Pbgra32, null, pixels, b.PixelWidth * 4);
@@ -439,8 +442,8 @@ namespace Deepfall
         {
             BitmapSource sheet;
             try { using var f = File.OpenRead(path); sheet = BitmapDecoder.Create(f, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0]; }
-            catch (Exception e) when (!(e is Refusal)) { throw new Refusal("这台电脑读不了这个图集：WebP 图集要先装微软商店的「WebP 图像扩展」，或换成 PNG"); }
-            if (sheet.PixelWidth != 1536 || sheet.PixelHeight != tall) throw new Refusal("pet.json 的图集应为 1536×" + tall);
+            catch (Exception e) when (!(e is Refusal)) { throw new Refusal($"这台电脑读不了这个图集：WebP 图集要先装微软商店的「WebP 图像扩展」，或换成 PNG"); }
+            if (sheet.PixelWidth != 1536 || sheet.PixelHeight != tall) throw new Refusal($"pet.json 的图集应为 1536×{tall}");
             foreach (var (act, row, ms) in Shelf.Classic)
             {
                 var png = new PngBitmapEncoder();

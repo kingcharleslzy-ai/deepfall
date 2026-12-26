@@ -43,6 +43,7 @@ namespace Deepfall
         readonly StackPanel more = new StackPanel { Margin = new Thickness(4, 0, 10, 14), Visibility = Visibility.Collapsed };
         readonly DockPanel statusRow = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
         readonly Ui.Button mic, stop;
+        readonly Ui.Button[] buttons;
         // The card with its shadow margin, scaled whole by the panel's size (#618): WPF lays text and icons out again at that size.
         readonly Grid shell = new Grid();
         string breath = "";
@@ -52,10 +53,11 @@ namespace Deepfall
         Settings? settings;
         Voice? voice;
         readonly Queue<byte[]> heard = new Queue<byte[]>();
-        string? pending, notice;
+        string? pending;
+        FormattableString? notice;
         int pendingBytes, browsing = -1;
         // The host's view: phase, detail, the step's target app, and a handoff to the user's own input.
-        string phase = "off", detail = "随时开始";
+        string phase = "off", detail = "";
         string? target, yieldId;
         int yields;
         bool speech, waiting, hostUp;
@@ -72,7 +74,7 @@ namespace Deepfall
         public string? Hears => OneMaker ? Vendor : (string?)State["voice"];
         public JToken? Model(string? id) => State["models"]?.FirstOrDefault(m => (string?)m["id"] == id);
         public string? ModelName => Vendor == null ? null : (string?)Model(Vendor)?["name"] ?? Maker.Of(Vendor)?.Name;
-        public const string NoSpeech = "Kimi 不带语音识别，先打字吧。";
+        public static readonly FormattableString NoSpeech = $"Kimi 不带语音识别，先打字吧。";
         public bool Deaf => Vendor == "kimi" && Hears == null;
         public void Use(string id)
         {
@@ -89,7 +91,7 @@ namespace Deepfall
         public JArray Blocked = new JArray();
         public bool Animations = true;
         // The runtime's preparation or a failure to start, until the host answers: shown with cancel and retry on the account page.
-        public string? Prep;
+        public FormattableString? Prep;
         bool Working => phase == "active" || phase == "stopping" || phase == "blocked" || yieldId != null;
         // The pet, when the look is not the capsule; a line sent with no answer yet; whether the panel had nothing to show.
         Mascot? pet;
@@ -106,6 +108,7 @@ namespace Deepfall
         public PanelWindow(EventWaitHandle showSignal)
         {
             this.showSignal = showSignal;
+            Lang.Use(prefs.Language);
             host = new Host(SynchronizationContext.Current!);
             Title = "Deepfall";
             SizeToContent = SizeToContent.Height;
@@ -127,7 +130,8 @@ namespace Deepfall
             whale.Margin = new Thickness(4, 0, 10, 0);
             var name = Look.Use(new TextBlock { Text = "Deepfall", FontSize = 14.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }, TextBlock.ForegroundProperty, Look.Text);
             foreach (var e in new UIElement[] { whale, name }) { DockPanel.SetDock(e, Dock.Left); bar.Children.Add(e); }
-            foreach (var b in new[] { Look.Round(Ui.SymbolRegular.ChevronUp24, "收起", Collapse), Look.Round(Ui.SymbolRegular.Settings24, "设置", FromGear), stop, mic })
+            buttons = new[] { Look.Round(Ui.SymbolRegular.ChevronUp24, "收起", Collapse), Look.Round(Ui.SymbolRegular.Settings24, "设置", FromGear), stop, mic };
+            foreach (var b in buttons)
             { b.VerticalAlignment = VerticalAlignment.Center; DockPanel.SetDock(b, Dock.Right); bar.Children.Add(b); }
             bar.Children.Add(field);
             // Below the capsule, in the same card: a status line with its coloured dot, then the reply.
@@ -157,7 +161,7 @@ namespace Deepfall
             finished.Tick += (_, __) => { finished.Stop(); if (receipt && notice != null) { notice = null; Render(); } };
             tick.Tick += (_, __) => Render();
             host.Message += OnMessage;
-            host.Failed += text => { Down(); Say(text + " 可在托盘菜单里点「重启后台」。", true); Prep = text; settings?.Prep(); };
+            host.Failed += text => { Down(); Say($"{text} 可在托盘菜单里点「重启后台」。", true); Prep = text; settings?.Prep(); };
             host.Progress += text => { Say(text); Prep = text; settings?.Prep(); };
             hotkey.Pressed += OnHotkey;
             // Locking the screen pauses a running task, as on the Mac.
@@ -173,10 +177,10 @@ namespace Deepfall
         {
             tray = new Tray(this);
             Dress();
-            if (!hotkey.Register(prefs.Hotkey)) Say("快捷键 " + prefs.Hotkey + " 被别的程序占用了，在设置里换一个。", true);
+            if (!hotkey.Register(prefs.Hotkey)) Say($"快捷键 {prefs.Hotkey} 被别的程序占用了，在设置里换一个。", true);
             var signal = new Thread(() => { while (true) { showSignal.WaitOne(); Dispatcher.BeginInvoke(new Action(() => Toggle(true))); } }) { IsBackground = true };
             signal.Start();
-            Say("准备中…"); Prep = "准备中…";
+            Say($"准备中…"); Prep = notice;
             host.Start();
             Toggle(true);
             // Start at sign-in in the installed app as last chosen; a file from before the choice was kept takes what is set now.
@@ -243,7 +247,7 @@ namespace Deepfall
         {
             text = text.Trim();
             if (text.Length == 0) return;
-            if (!hostUp) { Say("后台还没准备好，稍等一下再发。", true); return; }
+            if (!hostUp) { Say($"后台还没准备好，稍等一下再发。", true); return; }
             if (!spoken) { input.Clear(); browsing = -1; }
             prefs.History.Remove(text);
             prefs.History.Add(text);
@@ -264,24 +268,24 @@ namespace Deepfall
         void StartVoice()
         {
             if (Deaf) { input.Focus(); Say(NoSpeech); return; }
-            if (!speech) { Say("语音还没准备好，等会儿再点麦克风。"); return; }
-            if (!Voice.HasMicrophone()) { input.Focus(); Say("没找到麦克风，直接打字跟我说吧。"); return; }
+            if (!speech) { Say($"语音还没准备好，等会儿再点麦克风。"); return; }
+            if (!Voice.HasMicrophone()) { input.Focus(); Say($"没找到麦克风，直接打字跟我说吧。"); return; }
             var v = new Voice(SynchronizationContext.Current!);
             v.Gate.Utterance += audio =>
             {
                 if (voice != v || !IsVisible) return;
-                if (heard.Count >= 2) { CancelVoice(); Say("说得太快我没跟上，先关麦了，后面几句没做。"); return; }
+                if (heard.Count >= 2) { CancelVoice(); Say($"说得太快我没跟上，先关麦了，后面几句没做。"); return; }
                 heard.Enqueue(audio);
                 TranscribeNext();
             };
-            v.Lost += () => { if (voice == v) { CancelVoice(); Say("耳机或麦克风断开了，我先关麦，接好再按一次快捷键。"); } };
-            v.Silent += () => { if (voice == v) { CancelVoice(); Say("麦克风没有声音，我先关麦了：看看耳机开没开，或在系统声音设置里换个默认麦克风。", true); } };
+            v.Lost += () => { if (voice == v) { CancelVoice(); Say($"耳机或麦克风断开了，我先关麦，接好再按一次快捷键。"); } };
+            v.Silent += () => { if (voice == v) { CancelVoice(); Say($"麦克风没有声音，我先关麦了：看看耳机开没开，或在系统声音设置里换个默认麦克风。", true); } };
             v.Changed += Render;
             v.Gate.SpeakingChanged += _ => Render();
             try { v.Start(); }
             catch (Exception e) when (e is UnauthorizedAccessException || (e as COMException)?.ErrorCode == unchecked((int)0x80070005))
-            { v.Dispose(); Say("麦克风权限没开：去 设置 › 隐私和安全性 › 麦克风，打开「让桌面应用访问你的麦克风」，或者直接打字。", true); return; }
-            catch { v.Dispose(); Say("麦克风打不开，先打字跟我说吧。"); return; }
+            { v.Dispose(); Say($"麦克风权限没开：去 设置 › 隐私和安全性 › 麦克风，打开「让桌面应用访问你的麦克风」，或者直接打字。", true); return; }
+            catch { v.Dispose(); Say($"麦克风打不开，先打字跟我说吧。"); return; }
             voice = v;
             notice = null;
             host.Send(new { action = "shown" });
@@ -292,7 +296,7 @@ namespace Deepfall
             if (voice == null || pending != null || heard.Count == 0) return;
             var audio = heard.Dequeue();
             string path;
-            try { path = Wav.Save(audio, Paths.Voice); } catch { CancelVoice(); Say("录音没准备好，我先关麦了。"); return; }
+            try { path = Wav.Save(audio, Paths.Voice); } catch { CancelVoice(); Say($"录音没准备好，我先关麦了。"); return; }
             pendingBytes = audio.Length;
             pending = Guid.NewGuid().ToString();
             Render();
@@ -336,18 +340,18 @@ namespace Deepfall
                     wasWorking = Working;
                     Render();
                     break;
-                case "reply": if (text.Length > 0) ShowReply(text, false); else if (m["stopped"]?.Value<bool>() == true) Say("已停下。"); break;
-                case "done": Say("已完成"); receipt = true; break;
+                case "reply": if (text.Length > 0) ShowReply(text, false); else if (m["stopped"]?.Value<bool>() == true) Say($"已停下。"); break;
+                case "done": Say($"已完成"); receipt = true; break;
                 // A session that never opened (no key, no account), as the host marks it, leaves nothing running.
                 case "error": if (m["connecting"]?.Value<bool>() == true) phase = "off"; ShowReply(text, true); break;
-                case "unsent": if (input.Text.Length == 0) input.Text = text; Say("这句没发出去，还在输入框里。", true); break;
+                case "unsent": if (input.Text.Length == 0) input.Text = text; Say($"这句没发出去，还在输入框里。", true); break;
                 case "voice":
                     if ((string?)m["id"] != pending || voice == null || !IsVisible) return;
                     pending = null;
                     if (m["error"]?.Value<bool>() == true) { CancelVoice(); ShowReply(text, true); return; }
                     // At least 0.8 s of speech that came back empty: say so; a cough stays quiet.
-                    if (text.Length == 0) { if (pendingBytes >= 25600) Say("没听清，再说一次。"); else Render(); }
-                    else { Submit(text, true); Say("已听清：" + text); }
+                    if (text.Length == 0) { if (pendingBytes >= 25600) Say($"没听清，再说一次。"); else Render(); }
+                    else { Submit(text, true); Say($"已听清：{text}"); }
                     TranscribeNext();
                     break;
                 case "state":
@@ -375,7 +379,7 @@ namespace Deepfall
             }
         }
 
-        void Say(string text, bool warn = false) { notice = text; warned = warn; receipt = false; Render(); }
+        void Say(FormattableString text, bool warn = false) { notice = text; warned = warn; receipt = false; Render(); }
         void ShowReply(string text, bool warn) { reply.Text = text; Look.Use(reply, Control.ForegroundProperty, warn ? Look.Warm : Look.Text); reply.Visibility = Visibility.Visible; Render(); }
         void Render()
         {
@@ -391,9 +395,9 @@ namespace Deepfall
             var aside = yieldId != null ? (yields >= 4 ? "等你忙完，在托盘点「继续任务」" : "你先忙，停手几秒我接着弄") : null;
             var busy = Working || phase == "paused";
             var t = (int)(clock.Elapsed.TotalSeconds - (started ?? 0));
-            hint.Text = phase == "active" && started != null ? (steps > 0 ? "第 " + steps + " 步 · " : "") + "已用 " + (t < 60 ? t + " 秒" : t / 60 + " 分 " + (t % 60).ToString("00") + " 秒")
-                : "点击打字，或按 " + prefs.Hotkey + " 说话";
-            status.Text = listening ?? aside ?? notice ?? (busy ? detail : "");
+            FormattableString time = t < 60 ? $"{t} 秒" : (FormattableString)$"{t / 60} 分 {t % 60:00} 秒";
+            hint.Text = Lang.T(phase != "active" || started == null ? $"点击打字，或按 {prefs.Hotkey} 说话" : steps > 0 ? $"第 {steps} 步 · 已用 {time}" : (FormattableString)$"已用 {time}");
+            status.Text = (listening ?? aside) is string now ? Lang.Of(now) : notice != null ? Lang.T(notice) : busy ? detail : "";
             // The dot speaks the Mac's language: cyan listening, blue breathing at work, amber aside, warm on a problem.
             var warn = listening == null && aside == null && notice != null && warned;
             Look.Use(status, TextBlock.ForegroundProperty, warn ? Look.Warm : Look.Dim);
@@ -433,7 +437,7 @@ namespace Deepfall
             else if (IsVisible) PlaceTop();
             Render();
         }
-        void Unreadable(string dir) { if (unreadable.Add(dir)) Say("这个桌宠形象读不了，先用极简胶囊。", true); else Render(); }
+        void Unreadable(string dir) { if (unreadable.Add(dir)) Say($"这个桌宠形象读不了，先用极简胶囊。", true); else Render(); }
         // Beside the pet without taking the keyboard.
         void Pop()
         {
@@ -513,12 +517,12 @@ namespace Deepfall
         }
 
         // ---- settings, restart, quit ----
-        public void OpenSettings(string? tab)
+        public void OpenSettings(string? tab, Settings? before = null)
         {
             var fresh = settings == null;
-            if (settings == null) { settings = new Settings(this); settings.Closed += (_, __) => settings = null; }
-            settings.Show(tab);
-            if (fresh && IsVisible) settings.Below(this);
+            if (settings == null) { var s = settings = new Settings(this); s.Closed += (_, __) => { if (settings == s) settings = null; }; }
+            settings.Show(tab, before);
+            if (fresh && IsVisible && before == null) settings.Below(this);
             if (hostUp) host.Send(new { action = "settings" });
         }
         // The gear: an old hint or answer folds away first, so the panel stays one capsule above the settings window.
@@ -532,6 +536,20 @@ namespace Deepfall
         public string ThemeChoice => Theme.Normalize(prefs.Theme);
         public void SetTheme(string choice) { prefs.Theme = Theme.Normalize(choice); prefs.Save(); ApplyTheme(); }
         void ApplyTheme() { Look.Theme(Theme.IsDark(prefs.Theme, Look.AppsUseLightTheme()), settings); Render(); }
+
+        // ---- the language: Windows' own (the default), Chinese or English, at once and with a task running on ----
+        public string LanguageChoice => Lang.Normalize(prefs.Language);
+        public void SetLanguage(string choice)
+        {
+            prefs.Language = choice; prefs.Save();
+            Lang.Use(choice);
+            host.Send(new { action = "lang", text = Lang.Now });
+            foreach (var b in buttons) b.ToolTip = Lang.Of((string)b.Tag);
+            pet?.Words();
+            Render();
+            // The settings window is built once in its words: another takes its place.
+            if (settings is Settings before) { settings = null; OpenSettings("general", before); before.Close(); }
+        }
         public void Send(object message) => host.Send(message);
         public bool SetHotkey(string gesture)
         {
@@ -543,7 +561,7 @@ namespace Deepfall
         public void SetAutostart(bool on) { Autostart.Set(on); prefs.StartAtSignIn = on; prefs.Save(); }
         public void RestartHost() => RestartHost(null);
         // With the maker to run on once it is back, when a key was just saved for it.
-        public void RestartHost(string? use) { wanted = use ?? wanted; Down(); Say("正在重启后台…"); host.Restart(); }
+        public void RestartHost(string? use) { wanted = use ?? wanted; Down(); Say($"正在重启后台…"); host.Restart(); }
         // Without a host: nothing it said still holds, and speech it was to recognise is dropped.
         void Down() { CancelVoice(); State = new JObject(); speech = hostUp = false; phase = "off"; settings?.Refresh(); }
         public void CancelPrepare() => host.Cancel();

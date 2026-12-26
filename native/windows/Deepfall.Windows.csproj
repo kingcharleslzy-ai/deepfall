@@ -35,5 +35,7 @@
     <PackageReference Include="Hardcodet.NotifyIcon.Wpf" Version="2.0.1" />
     <!-- DSH's whale (third-party/LICENSE.DSH), the same file the Mac panel ships. -->
     <EmbeddedResource Include="../Whale.svg" LogicalName="Whale.svg" />
+    <!-- The English interface's words (Lang in Core.cs), compiled in as .NET string resources. -->
+    <EmbeddedResource Include="src/English.restext" LogicalName="English.resources" />
   </ItemGroup>
 </Project>

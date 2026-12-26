@@ -1,6 +1,7 @@
 // Settings and the first-start guide in one window: shortcut and start at sign-in, the model and its key,
 // the block list picked from DSH's own app catalog, the theme and pointer animations, and about/update/uninstall.
 // Windows 11's own window (Mica, round corners, a title bar in the theme) with a side list of pages and cards, as on the Mac.
+// The pieces at the end put their words into the language in use, so what they are given here is the Chinese.
 using System;
 using System.Diagnostics;
 using System.Linq;
@@ -26,7 +27,7 @@ namespace Deepfall
         readonly Ui.TextBox hotkey = new Ui.TextBox { IsReadOnly = true, Width = 180, ClearButtonEnabled = false, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand };
         readonly Ui.ToggleSwitch autostart = new Ui.ToggleSwitch(), animations = new Ui.ToggleSwitch();
         readonly TextBlock account = Note("");
-        readonly Ui.InfoBar welcome = new Ui.InfoBar { Title = "欢迎使用 Deepfall", Message = "先挑一家模型连上：填好 Key 点「验证并保存」，之后按唤醒快捷键呼出小窗，说话或打字都行。截图和指令只发给你选的那家模型，其余都留在这台电脑上。",
+        readonly Ui.InfoBar welcome = new Ui.InfoBar { Title = Lang.Of("欢迎使用 Deepfall"), Message = Lang.Of("先挑一家模型连上：填好 Key 点「验证并保存」，之后按唤醒快捷键呼出小窗，说话或打字都行。截图和指令只发给你选的那家模型，其余都留在这台电脑上。"),
             IsOpen = true, IsClosable = false, Severity = Ui.InfoBarSeverity.Informational, Margin = new Thickness(0, 0, 0, 12) };
         readonly Ui.PasswordBox key = new Ui.PasswordBox { Margin = new Thickness(0, 12, 0, 12) };
         // The maker shown: the one picked here, else the one in use. Its words, links and key box are drawn when it changes.
@@ -43,24 +44,27 @@ namespace Deepfall
         readonly TextBlock prep = Note("");
         readonly Ui.CardControl prepCard;
         readonly StackPanel blocked = new StackPanel(), found = new StackPanel();
-        readonly Ui.TextBox search = new Ui.TextBox { PlaceholderText = "输入应用名，如 计算器、记事本", Icon = Look.Icon(Ui.SymbolRegular.Search24), Height = 36, VerticalContentAlignment = VerticalAlignment.Center };
+        readonly Ui.TextBox search = new Ui.TextBox { PlaceholderText = Lang.Of("输入应用名，如 计算器、记事本"), Icon = Look.Icon(Ui.SymbolRegular.Search24), Height = 36, VerticalContentAlignment = VerticalAlignment.Center };
         readonly Ui.InfoBar note = new Ui.InfoBar { IsOpen = false, IsClosable = true, Severity = Ui.InfoBarSeverity.Informational, Margin = new Thickness(28, 0, 28, 16) };
         // The theme as three segments in one track: follow Windows, light, dark; the pet's and the panel's sizes the same way (#618).
         readonly (string choice, RadioButton button)[] themes = Segments("theme", (Theme.Follow, "跟随系统"), (Theme.Light, "浅色"), (Theme.Dark, "深色")),
-            petSizes = Segments("pet", ("small", "小"), ("standard", "标准"), ("large", "大")), barSizes = Segments("bar", ("compact", "紧凑"), ("standard", "标准"), ("large", "宽大"));
+            petSizes = Segments("pet", ("small", "小"), ("standard", "标准"), ("large", "大")), barSizes = Segments("bar", ("compact", "紧凑"), ("standard", "标准"), ("large", "宽大")),
+            // Named the same whatever the language, so a wrong choice can always be undone.
+            languages = Segments("language", (Lang.Follow, "跟随系统 / Follow system"), (Lang.Chinese, "中文"), (Lang.English, "English"));
         string? asked;
         // The look: which one, whether it moves, where its pictures come from; an import running keeps its staging folder.
         readonly ComboBox looks = new ComboBox { MinWidth = 200 };
         readonly Ui.ToggleSwitch motion = new Ui.ToggleSwitch();
         readonly TextBlock source = Small("");
         readonly Ui.Button drop;
-        bool importing, filling;
+        static bool importing;
+        bool filling;
         // The office extension's card. An install runs on when this window closes, one per panel; the timer redraws it.
         readonly TextBlock officeNote = Note("");
         readonly Ui.Button officeAct;
         readonly System.Windows.Threading.DispatcherTimer officeTick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         static System.Threading.CancellationTokenSource? officeStop;
-        static string officeLine = "";
+        static FormattableString? officeLine;
         // The first start's optional office step on the account page: the same install as that card, or skip it.
         readonly TextBlock guideNote = Note("");
         readonly Ui.Button guideAct, guideSkip;
@@ -69,7 +73,7 @@ namespace Deepfall
         public Settings(PanelWindow panel)
         {
             this.panel = panel;
-            Title = "Deepfall 设置"; Width = 840; Height = 520; MinWidth = 720; MinHeight = 480;
+            Title = Lang.Of("Deepfall 设置"); Width = 840; Height = 520; MinWidth = 720; MinHeight = 480;
             WindowStartupLocation = WindowStartupLocation.CenterScreen; ResizeMode = ResizeMode.CanMinimize;
             ExtendsContentIntoTitleBar = true; WindowBackdropType = Ui.WindowBackdropType.Mica; WindowCornerPreference = Ui.WindowCornerPreference.Round;
             FontFamily = Look.Font;
@@ -81,7 +85,7 @@ namespace Deepfall
                 if (k is Key.LeftAlt or Key.RightAlt or Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
                 var gesture = string.Join("+", new[] { (ModifierKeys.Control, "Ctrl"), (ModifierKeys.Alt, "Alt"), (ModifierKeys.Shift, "Shift"), (ModifierKeys.Windows, "Windows") }
                     .Where(m => Keyboard.Modifiers.HasFlag(m.Item1)).Select(m => m.Item2).Concat(new[] { k.ToString() }));
-                Say(Hotkey.Valid(gesture) && panel.SetHotkey(gesture) ? "唤醒快捷键改成了 " + gesture + "。" : gesture + " 用不了（要带 Ctrl 或 Alt，且没被别的程序占用）。");
+                Say(Hotkey.Valid(gesture) && panel.SetHotkey(gesture) ? $"唤醒快捷键改成了 {gesture}。" : (FormattableString)$"{gesture} 用不了（要带 Ctrl 或 Alt，且没被别的程序占用）。");
                 hotkey.Text = panel.HotkeyText;
             };
             autostart.Click += (_, __) => panel.SetAutostart(autostart.IsChecked == true);
@@ -97,7 +101,7 @@ namespace Deepfall
             var officeCard = Card(Ui.SymbolRegular.DocumentEdit24, "办公文档直编（Word / Excel / PPT）", "可选扩展：装好后，你点名的 Word、表格和演示文稿可以直接在文件里批量修改，一次改完更准。下载约 35 MB，占用约 110 MB，安装版和便携版共用，卸载 Deepfall 时保留，只在这里卸载", officeAct);
             ((StackPanel)officeCard.Header!).Children.Add(officeNote);
             guideAct = Act("顺手安装", Office, true);
-            guideSkip = Act("暂不安装，立即开始", () => { guide!.Visibility = Visibility.Collapsed; Say("以后随时可在「体验」页一键安装办公文档直编。"); });
+            guideSkip = Act("暂不安装，立即开始", () => { guide!.Visibility = Visibility.Collapsed; Say($"以后随时可在「体验」页一键安装办公文档直编。"); });
             // The buttons a little apart from the line above them, with the note shown or not.
             var guideRow = Row(guideAct, guideSkip);
             guideRow.Margin = new Thickness(0, 8, 0, 0);
@@ -106,10 +110,13 @@ namespace Deepfall
             foreach (var (choice, button) in themes) button.Checked += (_, __) => { if (choice != panel.ThemeChoice) panel.SetTheme(choice); };
             foreach (var (choice, button) in petSizes) button.Checked += (_, __) => { if (choice != panel.PetSize) panel.PetSize = choice; };
             foreach (var (choice, button) in barSizes) button.Checked += (_, __) => { if (choice != panel.BarSize) panel.BarSize = choice; };
+            // After the click is over: this window goes, another in the new language takes its place.
+            foreach (var (choice, button) in languages) button.Checked += (_, __) => { if (choice != panel.LanguageChoice) Dispatcher.BeginInvoke(new Action(() => panel.SetLanguage(choice))); };
 
             Page("general", "常规", Ui.SymbolRegular.Settings24,
                 Card(Ui.SymbolRegular.Keyboard24, "唤醒快捷键", "点一下右边的框，再按新组合，要带 Ctrl 或 Alt", hotkey),
-                Card(Ui.SymbolRegular.Power24, "登录 Windows 时自动启动", Autostart.Installed ? "开机后 Deepfall 在托盘待命，按快捷键就能叫出小窗" : "便携版不写入开机启动项，要开机自启请用安装版", autostart));
+                Card(Ui.SymbolRegular.Power24, "登录 Windows 时自动启动", Autostart.Installed ? "开机后 Deepfall 在托盘待命，按快捷键就能叫出小窗" : "便携版不写入开机启动项，要开机自启请用安装版", autostart),
+                Card(Ui.SymbolRegular.LocalLanguage24, "语言 / Language", null, Track(languages)));
             foreach (var (choice, button) in makers) button.Checked += (_, __) => { if (choice != drawn?.Id) Pick(Maker.Of(choice)!); };
             foreach (var (choice, button) in sources) button.Checked += (_, __) => { if (choice != drawn?.Env) Pick(Maker.All.First(m => m.Env == choice)); };
             // A key half typed keeps its maker on screen whatever the host says meanwhile.
@@ -145,7 +152,7 @@ namespace Deepfall
                 Card(Ui.SymbolRegular.ResizeLarge24, "桌宠大小", "立刻生效；极简胶囊下换回蓝铃或皮肤后按这个大小显示", Track(petSizes)),
                 Card(Ui.SymbolRegular.TextFontSize24, "悬浮条大小", "输入条和回复整体放大或收紧，立刻生效", Track(barSizes)),
                 Card(Ui.SymbolRegular.Play24, "动起来", "关掉只留静止的一帧；锁屏、睡眠、全屏和 Windows 关掉动画效果时也会自动停下", motion),
-                new Ui.CardControl { Icon = Look.Icon(Ui.SymbolRegular.FolderAdd24, 20), Header = Stack(new TextBlock { Text = "皮肤", FontSize = 14 }, source), Content = Row(drop, Act("导入皮肤文件夹…", ImportSkin)),
+                new Ui.CardControl { Icon = Look.Icon(Ui.SymbolRegular.FolderAdd24, 20), Header = Stack(new TextBlock { Text = Lang.Of("皮肤"), FontSize = 14 }, source), Content = Row(drop, Act("导入皮肤文件夹…", ImportSkin)),
                     Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(16, 14, 16, 14) },
                 Card(Ui.SymbolRegular.DarkTheme24, "外观主题", "跟随系统时随 Windows 自动切换", Track(themes)),
                 Card(Ui.SymbolRegular.CursorClick24, "操作时显示窗口边框和光标动画", "操作软件时窗口边缘亮起边框、光标飞到要点的地方；关掉后只静态标出位置", animations),
@@ -154,11 +161,11 @@ namespace Deepfall
                 new TextBlock { Text = "Deepfall " + Updates.Version + " for Windows", FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(14, 0, 0, 2) },
                 tagline)) };
             Page("about", "关于", Ui.SymbolRegular.Info24, about,
-                Card(Ui.SymbolRegular.ArrowSync24, "检查更新", null, Act("检查更新", async () => { Say("正在检查…"); try { Say(await Updates.Check()); } catch (Exception e) { Say("没检查成：" + e.Message); } })),
+                Card(Ui.SymbolRegular.ArrowSync24, "检查更新", null, Act("检查更新", async () => { Say($"正在检查…"); try { Say(await Updates.Check()); } catch (Exception e) { Say($"没检查成：{e.Message}"); } })),
                 Card(Ui.SymbolRegular.Folder24, "数据文件夹", "设置、禁止名单和小本子都在这里", Act("打开", () => Open(Paths.Data))),
                 Card(Ui.SymbolRegular.Delete24, "卸载", "卸载只删程序，你的设置、禁止名单、小本子和导入的皮肤留在数据文件夹里，运行环境（约 600 MB，便携版也共用）留在它旁边的 Runtime 文件夹里；要彻底清除，卸载后删掉这两个文件夹", Act("卸载…", () => Open("ms-settings:appsfeatures"))));
 
-            nav.SelectionChanged += (_, __) => { if (nav.SelectedItem is ListBoxItem { Tag: UIElement p }) { page.Content = p; key.Password = ""; Say(""); } };
+            nav.SelectionChanged += (_, __) => { if (nav.SelectedItem is ListBoxItem { Tag: UIElement p }) { page.Content = p; key.Password = ""; Say($""); } };
             var side = new DockPanel();
             var brand = Row(Look.Whale(18), new TextBlock { Text = "Deepfall", FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             brand.Margin = new Thickness(26, 6, 0, 14);
@@ -175,7 +182,7 @@ namespace Deepfall
             Grid.SetColumn(right, 1);
             body.Children.Add(side);
             body.Children.Add(right);
-            var title = new Ui.TitleBar { Title = "Deepfall 设置", ShowMaximize = false, CanMaximize = false };
+            var title = new Ui.TitleBar { Title = Title, ShowMaximize = false, CanMaximize = false };
             var root = new DockPanel();
             DockPanel.SetDock(title, Dock.Top);
             root.Children.Add(title);
@@ -183,10 +190,17 @@ namespace Deepfall
             Content = root;
         }
 
-        public void Show(string? tab)
+        // `before` is the window this one replaces in another language: it opens exactly there, with the first start's guide as it was.
+        public void Show(string? tab, Settings? before = null)
         {
             welcome.Visibility = tab == "account" && !Maker.All.Any(m => m.Stored) ? Visibility.Visible : Visibility.Collapsed;
             if (welcome.Visibility == Visibility.Visible) guide.Visibility = Visibility.Visible;
+            if (before != null)
+            {
+                (welcome.Visibility, guide.Visibility, WindowStartupLocation) = (before.welcome.Visibility, before.guide.Visibility, WindowStartupLocation.Manual);
+                if (Native.GetWindowRect(new WindowInteropHelper(before).Handle, out var at))
+                    Native.SetWindowPos(new WindowInteropHelper(this).EnsureHandle(), IntPtr.Zero, at.Left, at.Top, 0, 0, 0x0001 | 0x0004 | 0x0010);
+            }
             if (tab != null || nav.SelectedItem == null) nav.SelectedItem = nav.Items.Cast<ListBoxItem>().First(t => (string)((FrameworkElement)t.Tag).Tag == (tab ?? "general"));
             picked = null;
             Refresh();
@@ -195,7 +209,7 @@ namespace Deepfall
             Activate();
         }
 
-        public void Prep() { prep.Text = panel.Prep ?? ""; prepCard.Visibility = panel.Prep == null ? Visibility.Collapsed : Visibility.Visible; OfficeState(); }
+        public void Prep() { prep.Text = Lang.T(panel.Prep); prepCard.Visibility = panel.Prep == null ? Visibility.Collapsed : Visibility.Visible; OfficeState(); }
 
         public void Refresh()
         {
@@ -206,17 +220,18 @@ namespace Deepfall
             foreach (var (choice, button) in themes) button.IsChecked = choice == panel.ThemeChoice;
             foreach (var (choice, button) in petSizes) button.IsChecked = choice == panel.PetSize;
             foreach (var (choice, button) in barSizes) button.IsChecked = choice == panel.BarSize;
+            foreach (var (choice, button) in languages) button.IsChecked = choice == panel.LanguageChoice;
             Model();
             filling = true;
             looks.Items.Clear();
-            foreach (var (tag, label) in new[] { ("bluebell", "蓝铃（默认）"), ("capsule", "极简胶囊") }.Concat(Shelf.List(importing: importing).Select(s => ("skin:" + s[0], s[1]))))
+            foreach (var (tag, label) in new[] { ("bluebell", Lang.Of("蓝铃（默认）")), ("capsule", Lang.Of("极简胶囊")) }.Concat(Shelf.List(importing: importing).Select(s => ("skin:" + s[0], s[1]))))
                 looks.Items.Add(new ComboBoxItem { Content = label, Tag = tag });
             looks.SelectedItem = looks.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == panel.Appearance) ?? looks.Items[1];
             filling = false;
             motion.IsChecked = panel.Motion;
             var m = Shelf.Folder(panel.Appearance) is string dir ? Skin.Manifest(dir) : null;
-            source.Text = m == null ? "极简胶囊不读任何图片。可导入含 skin.json、社区 pet.json 或一张 PNG 的文件夹，只读图片，不运行任何东西"
-                : "来源：" + ((string?)m["author"] ?? "未提供") + "　许可：" + ((string?)m["license"] ?? "未提供");
+            source.Text = Lang.T(m == null ? $"极简胶囊不读任何图片。可导入含 skin.json、社区 pet.json 或一张 PNG 的文件夹，只读图片，不运行任何东西"
+                : (FormattableString)$"来源：{(string?)m["author"] ?? Lang.Of("未提供")}　许可：{Lang.Of((string?)m["license"] ?? "未提供")}");
             drop.Visibility = panel.Appearance.StartsWith("skin:") ? Visibility.Visible : Visibility.Collapsed;
             OfficeState();
             Apps(blocked, panel.Blocked, "移出", a => panel.Send(new { action = "unblock", text = a.ToString() }), "名单是空的：除了 Deepfall 自己，所有应用都可以操作。");
@@ -233,11 +248,11 @@ namespace Deepfall
                 drawn = m;
                 asking++;
                 key.Password = "";
-                Say("");
-                key.PlaceholderText = "粘贴 " + m.Name + " 的 Key（Ctrl+V）";
-                makerAbout.Text = m.About;
+                Say($"");
+                key.PlaceholderText = Lang.T($"粘贴 {m.Name} 的 Key（Ctrl+V）");
+                makerAbout.Text = Lang.Of(m.About);
                 links.Children.Clear();
-                foreach (var (text, url) in m.Links) links.Children.Add(new Ui.HyperlinkButton { Content = text, NavigateUri = url });
+                foreach (var (text, url) in m.Links) links.Children.Add(new Ui.HyperlinkButton { Content = Lang.Of(text), NavigateUri = url });
             }
             makerCard.Visibility = panel.OneMaker ? Visibility.Collapsed : Visibility.Visible;
             sourceTrack.Visibility = m.Id == "kimi" ? Visibility.Visible : Visibility.Collapsed;
@@ -245,18 +260,18 @@ namespace Deepfall
             foreach (var (choice, button) in sources) button.IsChecked = choice == m.Env;
             // Kimi's other membership, when only that one has a key.
             var other = m.Stored ? null : Maker.All.FirstOrDefault(x => x.Id == m.Id && x.Stored);
-            inUse.Text = panel.Vendor == m.Id ? other != null ? "现在用的是" + other.Place + "那把。填好" + m.Place + "的 Key 就换过去。" : "正在用 " + panel.ModelName : Ready(m) ? "Key 已存好" : "填好 Key 就能用";
+            inUse.Text = panel.Vendor == m.Id ? Lang.T(other != null ? $"现在用的是{other.Place}那把。填好{m.Place}的 Key 就换过去。" : (FormattableString)$"正在用 {panel.ModelName}") : Lang.Of(Ready(m) ? "Key 已存好" : "填好 Key 就能用");
             // The levels are those of the model in use, so they show beside that maker only; an older host names none.
             var has = (panel.State["levels"] as JArray)?.Select(l => (string?)l).ToArray() ?? new string?[0];
             thinkingCard.Visibility = has.Length > 0 && panel.Vendor == m.Id ? Visibility.Visible : Visibility.Collapsed;
             foreach (var (choice, button) in levels) (button.Visibility, button.IsChecked) = (has.Contains(choice) ? Visibility.Visible : Visibility.Collapsed, choice == (string?)panel.State["thinking"]);
-            thinkingNote.Text = (has.Contains("off") ? "默认关闭，做简单小事更快；复杂任务调高更容易做完。" : "默认是低，这家的模型关不掉思考。") + "切换会开启新对话。";
+            thinkingNote.Text = Lang.Of(has.Contains("off") ? "默认关闭，做简单小事更快；复杂任务调高更容易做完。切换会开启新对话。" : "默认是低，这家的模型关不掉思考。切换会开启新对话。");
             var now = Maker.Of(panel.Vendor);
-            account.Text = now == null ? Maker.All.Any(x => x.Stored) ? "Key 已存好，后台起来就能用。" : "还没连上模型。"
-                : "已连接：" + now.Name + "，" + (now.Stored ? "专用 API Key（存在 Windows 凭据管理器）" : (string?)panel.State["provider"] ?? "本机登录");
-            hears.Text = panel.Hears != null ? "说话由 " + Maker.Of(panel.Hears)?.Name + " 识别。" : panel.Deaf ? PanelWindow.NoSpeech : "";
+            account.Text = now == null ? Lang.Of(Maker.All.Any(x => x.Stored) ? "Key 已存好，后台起来就能用。" : "还没连上模型。")
+                : Lang.T($"已连接：{now.Name}，{(now.Stored ? Lang.Of("专用 API Key（存在 Windows 凭据管理器）") : (string?)panel.State["provider"] ?? Lang.Of("本机登录"))}");
+            hears.Text = Lang.T(panel.Hears != null ? $"说话由 {Maker.Of(panel.Hears)?.Name} 识别。" : panel.Deaf ? PanelWindow.NoSpeech : null);
             hears.Visibility = hears.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            tagline.Text = (panel.ModelName is string name ? "用 " + name + " " : "") + "操作你眼前的电脑";
+            tagline.Text = Lang.T(panel.ModelName is string name ? $"用 {name} 操作你眼前的电脑" : (FormattableString)$"操作你眼前的电脑");
         }
         // Its key is there, or DeepSeek's own sign-in, which only the host knows.
         bool Ready(Maker m) => m.Stored || m == Maker.All[0] && (bool?)panel.Model(m.Id)?["ready"] == true;
@@ -272,9 +287,9 @@ namespace Deepfall
         {
             picked = drawn;
             asking++;
-            if (!drawn!.Stored) { Say("这里还没存 Key。"); return; }
+            if (!drawn!.Stored) { Say($"这里还没存 Key。"); return; }
             Native.DeleteSecret(drawn.Target);
-            Say("密钥已删除。");
+            Say($"密钥已删除。");
             panel.RestartHost();
         }
 
@@ -291,19 +306,19 @@ namespace Deepfall
             Native.SetWindowPos(me, IntPtr.Zero, s.Left, Math.Max(area.Top, Math.Min(top, area.Bottom - (s.Bottom - s.Top))), 0, 0, 0x0001 | 0x0004 | 0x0010);
         }
 
-        void Find() { asked = Guid.NewGuid().ToString(); shown = null; found.Children.Clear(); Say("正在找…"); panel.Send(new { action = "find", text = search.Text, id = asked }); }
+        void Find() { asked = Guid.NewGuid().ToString(); shown = null; found.Children.Clear(); Say($"正在找…"); panel.Send(new { action = "find", text = search.Text, id = asked }); }
         public void Found(JArray items)
         {
             shown = items;
             Rows();
-            Say(items.Count == 0 ? "没找到，换个名字试试。" : items.OfType<JObject>().All(OnList) ? "找到 " + items.Count + " 个，都已在禁止名单里。" : "找到 " + items.Count + " 个，点「加入」放进禁止名单。");
+            Say(items.Count == 0 ? $"没找到，换个名字试试。" : items.OfType<JObject>().All(OnList) ? $"找到 {items.Count} 个，都已在禁止名单里。" : (FormattableString)$"找到 {items.Count} 个，点「加入」放进禁止名单。");
         }
         // The last search's rows, drawn again whenever the list changes: an app taken off it can be added again.
         JArray? shown;
         bool OnList(JObject a) => (string?)a["id"] is string id && panel.Blocked.OfType<JObject>().Any(b => (string?)b["id"] == id);
         void Rows()
         {
-            if (shown != null) Apps(found, shown, "加入", a => panel.Send(new { action = "block", text = a.ToString() }), null, OnList, a => Say("已把「" + (string?)a["name"] + "」加入禁止名单。"));
+            if (shown != null) Apps(found, shown, "加入", a => panel.Send(new { action = "block", text = a.ToString() }), null, OnList, a => Say($"已把「{(string?)a["name"]}」加入禁止名单。"));
         }
 
         // One row per app: its name, its path or id on hover, and one action at the right; a found app already on
@@ -315,7 +330,7 @@ namespace Deepfall
             {
                 var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4), ToolTip = (string?)a["id"] };
                 Ui.Button? button = null;
-                void Added() { button!.Content = "已加入"; button.IsEnabled = false; }
+                void Added() { button!.Content = Lang.Of("已加入"); button.IsEnabled = false; }
                 button = Act(verb, () => { act(a); if (added != null) Added(); done?.Invoke(a); });
                 if (added?.Invoke(a) == true) Added();
                 DockPanel.SetDock(button, Dock.Right);
@@ -330,12 +345,12 @@ namespace Deepfall
         async Task ImportSkin()
         {
             if (importing) return;
-            var folder = Native.PickFolder(new WindowInteropHelper(this).Handle, "选一个皮肤文件夹：含 skin.json、社区 pet.json，或只有一张 PNG");
+            var folder = Native.PickFolder(new WindowInteropHelper(this).Handle, Lang.Of("选一个皮肤文件夹：含 skin.json、社区 pet.json，或只有一张 PNG"));
             if (folder == null) return;
             importing = true;
-            Say("正在导入…");
-            try { var id = await Task.Run(() => Shelf.Install(folder, Mascot.CutClassic)); importing = false; panel.SetLook("skin:" + id); Say("已导入。"); }
-            catch (Exception e) { Say("没导入：" + (e is Refusal ? e.Message : "这个文件夹读不了")); }
+            Say($"正在导入…");
+            try { var id = await Task.Run(() => Shelf.Install(folder, Mascot.CutClassic)); importing = false; panel.SetLook("skin:" + id); Say($"已导入。"); }
+            catch (Exception e) { Say($"没导入：{(e is Refusal why ? why.Why : (FormattableString)$"这个文件夹读不了")}"); }
             finally { importing = false; }
         }
         // The skin in use: the capsule first, then its copy goes; the folder picked at import is never touched.
@@ -343,7 +358,7 @@ namespace Deepfall
         {
             if (!(Shelf.Folder(panel.Appearance) is string dir) || !panel.Appearance.StartsWith("skin:")) return;
             panel.SetLook("capsule");
-            try { System.IO.Directory.Delete(dir, true); Say("已删除。"); } catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { Say("没删掉，过一会儿再试。"); }
+            try { System.IO.Directory.Delete(dir, true); Say($"已删除。"); } catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException) { Say($"没删掉，过一会儿再试。"); }
             Refresh();
         }
 
@@ -356,29 +371,29 @@ namespace Deepfall
             if (System.IO.File.Exists(OfficePython))
             {
                 panel.RestartHost();   // its commands, which may hold the files, end with it
-                officeLine = Runtime.RemoveOffice() ? "" : "有文件还在用，没卸载掉，稍后再点一次。";
+                officeLine = Runtime.RemoveOffice() ? null : (FormattableString)$"有文件还在用，没卸载掉，稍后再点一次。";
                 OfficeState();
                 return;
             }
             var list = System.IO.Path.Combine(Paths.Home, "profiles", "deepfall", "node_modules", Modules.Plugin, "src", "office.txt");
-            if (panel.Prep != null || !System.IO.File.Exists(list)) { Say("后台还在准备运行环境，等它准备好再装办公扩展。"); return; }
+            if (panel.Prep != null || !System.IO.File.Exists(list)) { Say($"后台还在准备运行环境，等它准备好再装办公扩展。"); return; }
             var stop = officeStop = new System.Threading.CancellationTokenSource();
-            officeLine = "安装中：选下载来源…";
+            officeLine = $"安装中：选下载来源…";
             OfficeState();
-            try { await Task.Run(() => Runtime.InstallOffice(list, t => officeLine = t, stop.Token)); officeLine = ""; Say("办公文档直编装好了，后台正在重启生效。"); panel.RestartHost(); }
-            catch (Exception e) { officeLine = stop.IsCancellationRequested ? "已取消。" : "没装好：" + e.Message + "。日志：" + Paths.Log; }
+            try { await Task.Run(() => Runtime.InstallOffice(list, t => officeLine = t, stop.Token)); officeLine = null; Say($"办公文档直编装好了，后台正在重启生效。"); panel.RestartHost(); }
+            catch (Exception e) { officeLine = stop.IsCancellationRequested ? $"已取消。" : (FormattableString)$"没装好：{Refusal.Of(e)}。日志：{Paths.Log}"; }
             finally { officeStop = null; stop.Dispose(); OfficeState(); }
         }
         void OfficeState()
         {
             var installed = System.IO.File.Exists(OfficePython);
-            officeNote.Text = officeStop != null || officeLine != "" ? officeLine : installed ? $"已安装，约 {Runtime.Size(Runtime.Office) / 1e6:0} MB" : "未安装";
-            officeAct.Content = officeStop != null ? "取消" : installed ? "卸载" : "一键安装";
+            officeNote.Text = Lang.T(officeStop != null || officeLine != null ? officeLine : installed ? $"已安装，约 {Runtime.Size(Runtime.Office) / 1e6:0} MB" : (FormattableString)$"未安装");
+            officeAct.Content = Lang.Of(officeStop != null ? "取消" : installed ? "卸载" : "一键安装");
             officeAct.Appearance = officeStop == null && !installed ? Ui.ControlAppearance.Primary : Ui.ControlAppearance.Secondary;
             if (officeStop == null) officeTick.Stop(); else officeTick.Start();
-            guideNote.Text = officeStop != null || officeLine != "" ? officeLine : installed ? "已就绪，不用再装" : panel.Prep != null ? "运行环境还在准备，好了就能点装" : "";
+            guideNote.Text = officeStop != null || officeLine != null ? Lang.T(officeLine) : Lang.Of(installed ? "已就绪，不用再装" : panel.Prep != null ? "运行环境还在准备，好了就能点装" : "");
             guideNote.Visibility = guideNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            guideAct.Content = officeStop != null ? "取消" : "顺手安装";
+            guideAct.Content = Lang.Of(officeStop != null ? "取消" : "顺手安装");
             guideAct.IsEnabled = officeStop != null || panel.Prep == null;
             guideAct.Visibility = installed && officeStop == null ? Visibility.Collapsed : Visibility.Visible;
             guideSkip.Visibility = officeStop == null && !installed ? Visibility.Visible : Visibility.Collapsed;
@@ -391,32 +406,33 @@ namespace Deepfall
             var m = drawn!;
             var mine = ++asking;
             var value = key.Password.Trim();
-            if (value.Length == 0) { Say("先填 API Key。"); return; }
+            if (value.Length == 0) { Say($"先填 API Key。"); return; }
             if (value.Any(c => c <= ' ' || c > '~')) { Say(m.Unknown); return; }   // no key has these, and a request header cannot carry them
-            Say("正在向 " + m.Company + " 免费验证…");
+            Say($"正在向 {m.Company} 免费验证…");
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.TryAddWithoutValidation(m.Header, m.Header == "Authorization" ? "Bearer " + value : value);
             int code;
             string body;
             try { using var answer = await http.GetAsync(m.Check); code = (int)answer.StatusCode; body = await answer.Content.ReadAsStringAsync(); }
-            catch { if (mine == asking) Say("连不上 " + m.Company + "，检查一下网络再试。"); return; }
+            catch { if (mine == asking) Say($"连不上 {m.Company}，检查一下网络再试。"); return; }
             if (mine != asking) return;
-            if (m.Refusal(code, body) is string why) { Say(why); return; }
+            if (m.Refusal(code, body) is FormattableString why) { Say(why); return; }
             Native.SaveSecret(m.Target, value);
             foreach (var other in Maker.All) if (other.Id == m.Id && other != m) Native.DeleteSecret(other.Target);
             key.Password = "";
-            Say("验证通过，已保存，后台正在用新密钥重启。");
+            Say($"验证通过，已保存，后台正在用新密钥重启。");
             welcome.Visibility = Visibility.Collapsed;
             panel.RestartHost(m.Id);
         }
 
-        void Say(string text) { note.Message = text; note.IsOpen = text.Length > 0; }
+        void Say(FormattableString text) { note.Message = Lang.T(text); note.IsOpen = note.Message.Length > 0; }
         static void Open(string target) { try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); } catch { } }
 
         // ---- the pieces: pages in the side list, cards, rows and buttons ----
         void Page(string tag, string header, Ui.SymbolRegular symbol, params UIElement[] items)
         {
+            header = Lang.Of(header);
             var p = Stack(new TextBlock { Text = header, FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 18) });
             p.Tag = tag;
             foreach (var i in items) p.Children.Add(i);
@@ -454,7 +470,7 @@ namespace Deepfall
             return style;
         }
         static (string choice, RadioButton button)[] Segments(string group, params (string choice, string label)[] items) =>
-            items.Select(t => (t.choice, new RadioButton { Content = t.label, GroupName = group, Style = Pill(typeof(RadioButton), ToggleButton.IsCheckedProperty, 6), MinWidth = 76 })).ToArray();
+            items.Select(t => (t.choice, new RadioButton { Content = Lang.Of(t.label), GroupName = group, Style = Pill(typeof(RadioButton), ToggleButton.IsCheckedProperty, 6), MinWidth = 76 })).ToArray();
         static Border Track((string choice, RadioButton button)[] segments)
         {
             var track = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(3), BorderThickness = new Thickness(1), Child = Row(segments.Select(t => (UIElement)t.button).ToArray()) };
@@ -466,13 +482,13 @@ namespace Deepfall
             new Ui.CardControl { Icon = Look.Icon(symbol, 20), Header = Header(header, detail), Content = right, Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(16, 14, 16, 14) };
         static StackPanel Header(string header, string? detail)
         {
-            var p = Stack(new TextBlock { Text = header, FontSize = 14, TextWrapping = TextWrapping.Wrap });
+            var p = Stack(new TextBlock { Text = Lang.Of(header), FontSize = 14, TextWrapping = TextWrapping.Wrap });
             if (detail != null) p.Children.Add(Small(detail));
             return p;
         }
-        static TextBlock Subtitle(string text) => new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 8) };
-        static TextBlock Note(string text) => new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(0, 2, 0, 6) };
-        static TextBlock Small(string text) => new TextBlock { Text = text, FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0) };
+        static TextBlock Subtitle(string text) => new TextBlock { Text = Lang.Of(text), FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 8) };
+        static TextBlock Note(string text) => new TextBlock { Text = Lang.Of(text), TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(0, 2, 0, 6) };
+        static TextBlock Small(string text) => new TextBlock { Text = Lang.Of(text), FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 12, 0) };
         static StackPanel Stack(params UIElement[] items) { var p = new StackPanel(); foreach (var i in items) p.Children.Add(i); return p; }
         static StackPanel Row(params UIElement[] items)
         {
@@ -483,7 +499,7 @@ namespace Deepfall
         static Ui.Button Act(string text, Action click, bool primary = false) => Act(text, () => { click(); return Task.CompletedTask; }, primary);
         static Ui.Button Act(string text, Func<Task> click, bool primary = false)
         {
-            var b = new Ui.Button { Content = text, Appearance = primary ? Ui.ControlAppearance.Primary : Ui.ControlAppearance.Secondary, Padding = new Thickness(16, 6, 16, 6),
+            var b = new Ui.Button { Content = Lang.Of(text), Appearance = primary ? Ui.ControlAppearance.Primary : Ui.ControlAppearance.Secondary, Padding = new Thickness(16, 6, 16, 6),
                 MinWidth = 72, Margin = new Thickness(0, 0, 8, 0) };
             b.Click += async (_, __) => await click();
             return b;

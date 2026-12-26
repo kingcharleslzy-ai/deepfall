@@ -31,9 +31,9 @@ namespace Deepfall
         StreamWriter? writer;
         int generation;
         public event Action<JObject>? Message;
-        public event Action<string>? Failed;
+        public event Action<FormattableString>? Failed;
         // The runtime's preparation, step by step, for the status line and the account page.
-        public event Action<string>? Progress;
+        public event Action<FormattableString>? Progress;
 
         public Host(SynchronizationContext ui) { this.ui = ui; }
 
@@ -44,7 +44,7 @@ namespace Deepfall
             Task.Run(async () =>
             {
                 try { await Launch(mine); }
-                catch (Exception e) { if (mine == generation) ui.Post(_ => Failed?.Invoke(e is OperationCanceledException ? "已取消，点「重试」从断点接着准备。" : e.Message), null); }
+                catch (Exception e) { if (mine == generation) ui.Post(_ => Failed?.Invoke(e is OperationCanceledException ? $"已取消，点「重试」从断点接着准备。" : Refusal.Of(e)), null); }
             });
         }
 
@@ -65,9 +65,11 @@ namespace Deepfall
             lock (gate) { if (mine != generation) { server.Dispose(); Kill(process); return; } node = process; pipe = server; }
             var connected = server.WaitForConnectionAsync();
             if (await Task.WhenAny(connected, Task.Delay(120_000), Task.Run(() => process.WaitForExit())) != connected || process.HasExited)
-                throw new Exception("后台没有启动起来，看一眼日志：" + Paths.Log);
+                throw new Refusal($"后台没有启动起来，看一眼日志：{Paths.Log}");
             var output = new StreamWriter(server, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
             lock (gate) { if (mine != generation) return; writer = output; }
+            // The interface's language first, so everything the host says from here on is in it.
+            Send(new { action = "lang", text = Lang.Now }, mine);
             Send(new { action = "ready" }, mine);
             using var reader = new StreamReader(server, new UTF8Encoding(false));
             string? line;
@@ -76,7 +78,7 @@ namespace Deepfall
                 var message = Lines.Decode(line);
                 if (message != null && mine == generation) ui.Post(_ => { if (mine == generation) Message?.Invoke(message); }, null);
             }
-            if (mine == generation) ui.Post(_ => Failed?.Invoke("后台已退出。"), null);
+            if (mine == generation) ui.Post(_ => Failed?.Invoke($"后台已退出。"), null);
         }
 
         // One preparation for the whole panel: a restart while it runs (a key saved or deleted) waits for the same one, and
@@ -104,10 +106,10 @@ namespace Deepfall
                 var profile = Path.Combine(Paths.Home, "profiles", "deepfall");
                 var sha = Runtime.Sha256(tgz).Substring(0, 16);
                 if (mine != generation || !Modules.Prepare(profile, Paths.Pnpm, version, sha)) return;
-                ui.Post(_ => Progress?.Invoke("准备中 3/3：启用 Deepfall 插件…"), null);
+                ui.Post(_ => Progress?.Invoke($"准备中 3/3：启用 Deepfall 插件…"), null);
                 var add = Run(new[] { Dsh, "plugin", "--profile", "deepfall", "add", tgz, "--config.update-notifier=false" }, null);
                 await Task.Run(() => add.WaitForExit(300_000));
-                if (!add.HasExited || add.ExitCode != 0) { Kill(add); throw new Exception("Deepfall 插件没装上，看一眼日志：" + Paths.Log); }
+                if (!add.HasExited || add.ExitCode != 0) { Kill(add); throw new Refusal($"Deepfall 插件没装上，看一眼日志：{Paths.Log}"); }
                 File.WriteAllText(Path.Combine(profile, "node_modules", Modules.Stamp), sha);
             }
             finally { installing.Release(); }

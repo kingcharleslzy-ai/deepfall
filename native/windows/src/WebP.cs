@@ -34,19 +34,19 @@ namespace Deepfall
             try
             {
                 var o = new Options();
-                if (WebPAnimDecoderOptionsInitInternal(ref o, Abi) == 0) throw new Refusal("WebP 解码库版本不对");
+                if (WebPAnimDecoderOptionsInitInternal(ref o, Abi) == 0) throw new Refusal($"WebP 解码库版本不对");
                 o.Mode = BgrA;
                 var d = new Data { Bytes = pin.AddrOfPinnedObject(), Size = (UIntPtr)bytes.Length };
                 dec = WebPAnimDecoderNewInternal(ref d, ref o, Abi);
                 if (dec == IntPtr.Zero || WebPAnimDecoderGetInfo(dec, out var info) == 0 || info.Width != c.Width || info.Height != c.Height || info.Frames != c.Count)
-                    throw new Refusal("动图与清单不符");
+                    throw new Refusal($"动图与清单不符");
                 int w = c.Width, h = c.Height, stride = c.Columns * w * 4, rows = (c.Count + c.Columns - 1) / c.Columns;
                 var pixels = new byte[stride * rows * h];
                 for (var i = 0; i < c.Count; i++)
                 {
                     if (stale?.Invoke() == true) throw new OperationCanceledException();
                     // The frame belongs to the decoder and is only good until the next call: copied row by row at once.
-                    if (WebPAnimDecoderGetNext(dec, out var frame, out _) == 0) throw new Refusal("动图读不全");
+                    if (WebPAnimDecoderGetNext(dec, out var frame, out _) == 0) throw new Refusal($"动图读不全");
                     var (x, y, _, _) = c.Cell(i);
                     for (var r = 0; r < h; r++) Marshal.Copy(frame + r * w * 4, pixels, (y + r) * stride + x * 4, w * 4);
                 }

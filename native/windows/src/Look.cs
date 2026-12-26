@@ -105,10 +105,10 @@ namespace Deepfall
 
         public static Ui.SymbolIcon Icon(Ui.SymbolRegular symbol, double size = 16) => new Ui.SymbolIcon { Symbol = symbol, FontSize = size };
 
-        // A round, borderless icon button with WPF-UI's own hover and pressed fill.
+        // A round, borderless icon button with WPF-UI's own hover and pressed fill; its Tag keeps the tip for a switch of language.
         public static Ui.Button Round(Ui.SymbolRegular symbol, string tip, Action click)
         {
-            var b = new Ui.Button { Icon = Icon(symbol, 17), ToolTip = tip, Appearance = Ui.ControlAppearance.Transparent, Width = 32, Height = 32, Padding = new Thickness(0),
+            var b = new Ui.Button { Icon = Icon(symbol, 17), ToolTip = Lang.Of(tip), Tag = tip, Appearance = Ui.ControlAppearance.Transparent, Width = 32, Height = 32, Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(0), Focusable = false, Margin = new Thickness(2, 0, 0, 0),
                 HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
             b.SetResourceReference(Control.ForegroundProperty, Dim);

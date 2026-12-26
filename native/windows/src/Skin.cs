@@ -10,7 +10,13 @@ using Newtonsoft.Json.Linq;
 
 namespace Deepfall
 {
-    public sealed class Refusal : Exception { public Refusal(string why) : base(why) { } }
+    // Something that could not be done, in the words the user is told.
+    public sealed class Refusal : Exception
+    {
+        public readonly FormattableString Why;
+        public Refusal(FormattableString why) : base(Lang.T(why)) => Why = why;
+        public static FormattableString Of(Exception e) => e is Refusal r ? r.Why : $"{e.Message}";
+    }
 
     // One action: a PNG grid read left to right, top to bottom, with one time for every frame or one per frame, or
     // (no columns) a single still PNG; the built-in WebP is decoded into such a grid of six columns.
@@ -65,7 +71,7 @@ namespace Deepfall
             var parts = path.Split('/');
             var ext = Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
             if (path.Length == 0 || path.IndexOfAny(new[] { '\\', ':', '*', '?', '"', '<', '>', '|' }) >= 0 || parts.Any(p => p == "" || p == "." || p == "..")
-                || !(types.Length == 0 ? new[] { "png" } : types).Contains(ext)) throw new Refusal("「" + path + "」不是这个文件夹里的图片");
+                || !(types.Length == 0 ? new[] { "png" } : types).Contains(ext)) throw new Refusal($"「{path}」不是这个文件夹里的图片");
             var full = dir;
             try
             {
@@ -73,12 +79,12 @@ namespace Deepfall
                 {
                     full = Path.Combine(full, p);
                     if ((System.IO.File.Exists(full) || Directory.Exists(full)) && new FileInfo(full).Attributes.HasFlag(FileAttributes.ReparsePoint))
-                        throw new Refusal("「" + path + "」经过链接，不导入");
+                        throw new Refusal($"「{path}」经过链接，不导入");
                 }
-                if (!System.IO.File.Exists(full) || new FileInfo(full).Length > 8 << 20) throw new Refusal("「" + path + "」不存在或超过 8 MB");
+                if (!System.IO.File.Exists(full) || new FileInfo(full).Length > 8 << 20) throw new Refusal($"「{path}」不存在或超过 8 MB");
             }
             catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is IOException || e is UnauthorizedAccessException)
-            { throw new Refusal("「" + path + "」读不了"); }
+            { throw new Refusal($"「{path}」读不了"); }
             return full;
         }
 
@@ -100,18 +106,18 @@ namespace Deepfall
             int? Int(JToken? t) => t?.Type == JTokenType.Integer ? (int?)(long)t : null;
             var webp = file.EndsWith(".webp", StringComparison.OrdinalIgnoreCase);
             var (w, h) = webp ? (Int(s["width"]) ?? 0, Int(s["height"]) ?? 0) : Png(file) ?? (0, 0);
-            if (w <= 0 || h <= 0) throw new Refusal("「" + path + "」不是可读的 PNG");
+            if (w <= 0 || h <= 0) throw new Refusal($"「{path}」不是可读的 PNG");
             var columns = webp ? 6 : Int(s["columns"]) ?? 0;
             if (columns <= 0)
             {
-                if (w > 512 || h > 512) throw new Refusal("「" + path + "」超过 512×512");
+                if (w > 512 || h > 512) throw new Refusal($"「{path}」超过 512×512");
                 return new Clip { File = file, Width = w, Height = h };
             }
             var count = Int(s["count"]) ?? columns;
             var ms = s["ms"] is JArray a ? a.Select(Int).ToArray() : Enumerable.Repeat(Int(s["ms"]) ?? (int?)100, Math.Max(0, Math.Min(count, 240))).ToArray();
-            if (!webp && (w > 2048 || h > 2048) || count < 1 || count > 240 || ms.Length != count || ms.Any(x => x == null)) throw new Refusal("「" + path + "」的网格帧数不对");
+            if (!webp && (w > 2048 || h > 2048) || count < 1 || count > 240 || ms.Length != count || ms.Any(x => x == null)) throw new Refusal($"「{path}」的网格帧数不对");
             int rows = (count + columns - 1) / columns, cw = webp ? w : w / columns, ch = webp ? h : h / rows;
-            if (cw < 1 || cw > 512 || ch < 1 || ch > 512) throw new Refusal("「" + path + "」的网格格子超过 512×512");
+            if (cw < 1 || cw > 512 || ch < 1 || ch > 512) throw new Refusal($"「{path}」的网格格子超过 512×512");
             return new Clip { File = file, Columns = columns, Width = cw, Height = ch, Delays = ms.Select(x => Math.Max(x!.Value, 40) / 1000.0).ToArray() };
         }
     }
@@ -169,7 +175,8 @@ namespace Deepfall
             return turns >= 3 && path >= 36;
         }
         // 看看我在忙啥: the Mac's ready-made line (native/main.swift), sent as any typed line; nothing runs until it is chosen.
-        public const string Glance = "看看我在忙啥", GlanceLine = "看看我最前面的窗口在忙什么，给我一两句实用建议，或者问我要不要顺手帮忙。";
+        public const string Glance = "看看我在忙啥";
+        public static string GlanceLine => Lang.Of("看看我最前面的窗口在忙什么，给我一两句实用建议，或者问我要不要顺手帮忙。");
 
         public static (int x, int y) Origin(double[] at, int w, int h, Native.Rect work, int margin)
         {
@@ -272,13 +279,13 @@ namespace Deepfall
             JObject manifest, states = new JObject();
             if (Skin.Manifest(src) is JObject m)
             {
-                if (!(m["states"] is JObject named)) throw new Refusal("skin.json 里没有 states");
+                if (!(m["states"] is JObject named)) throw new Refusal($"skin.json 里没有 states");
                 long bytes = 0;
                 foreach (var act in Skin.Acts)
                 {
                     if (!(named[act] is JObject s) || s["file"]?.Type != JTokenType.String) continue;
                     var clip = Skin.Read(src, (string)s["file"]!, s);
-                    if ((bytes += new FileInfo(clip.File).Length) > 24 << 20) throw new Refusal("图片合计超过 24 MB");
+                    if ((bytes += new FileInfo(clip.File).Length) > 24 << 20) throw new Refusal($"图片合计超过 24 MB");
                     System.IO.File.Copy(clip.File, Path.Combine(stage, act + ".png"));
                     var state = new JObject { ["file"] = act + ".png" };
                     foreach (var k in new[] { "columns", "count", "ms" }) if (s[k] != null) state[k] = s[k];
@@ -297,7 +304,7 @@ namespace Deepfall
             else
             {
                 var pngs = Directory.EnumerateFiles(src, "*.png").Where(f => !Path.GetFileName(f).StartsWith(".")).Take(2).ToList();
-                if (pngs.Count != 1) throw new Refusal("文件夹里没有 skin.json、pet.json，也不是只有一张 PNG");
+                if (pngs.Count != 1) throw new Refusal($"文件夹里没有 skin.json、pet.json，也不是只有一张 PNG");
                 var clip = Skin.Read(src, Path.GetFileName(pngs[0]), new JObject());
                 System.IO.File.Copy(clip.File, Path.Combine(stage, "idle.png"));
                 states["idle"] = new JObject { ["file"] = "idle.png" };
@@ -306,7 +313,7 @@ namespace Deepfall
             manifest["format"] = "deepfall-skin/1";
             manifest["states"] = states;
             System.IO.File.WriteAllText(Path.Combine(stage, "skin.json"), manifest.ToString(Formatting.Indented));
-            if (Skin.Load(stage) == null) throw new Refusal("缺少能播放的 idle 动作");
+            if (Skin.Load(stage) == null) throw new Refusal($"缺少能播放的 idle 动作");
         }
     }
 }

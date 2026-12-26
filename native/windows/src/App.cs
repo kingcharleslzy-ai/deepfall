@@ -80,16 +80,16 @@ namespace Deepfall
         static UpdateInfo? ready;
         public static bool Pending => ready != null;
         public static string Version => Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
-        public static async Task<string> Check()
+        public static async Task<FormattableString> Check()
         {
-            if (Feed == "") return "这个版本没有配置更新源。";
+            if (Feed == "") return $"这个版本没有配置更新源。";
             var manager = new UpdateManager(Feed);
-            if (!manager.IsInstalled) return "直接运行的副本不自动更新，请用安装包安装。";
+            if (!manager.IsInstalled) return $"直接运行的副本不自动更新，请用安装包安装。";
             var info = await manager.CheckForUpdatesAsync();
-            if (info == null) return "已经是最新版 " + manager.CurrentVersion + "。";
+            if (info == null) return $"已经是最新版 {manager.CurrentVersion}。";
             await manager.DownloadUpdatesAsync(info);
             ready = info;
-            return "新版 " + info.TargetFullRelease.Version + " 下载好了，手上没事时自动重启安装。";
+            return $"新版 {info.TargetFullRelease.Version} 下载好了，手上没事时自动重启安装。";
         }
         // Only when no task runs and the panel is down; Velopack ends whatever still runs from the old folder.
         public static void Apply(Host host)
@@ -102,14 +102,15 @@ namespace Deepfall
     }
 
     // The same short menu from the tray and from a right click on the pet, in the same Fluent style as the rest; tasks'
-    // items are grey when no task can use them. Everything else lives in the settings window.
+    // items are grey when no task can use them. Everything else lives in the settings window. Its words are put on again as
+    // it opens, in the language in use then.
     static class Menus
     {
         public static ContextMenu Build(PanelWindow panel)
         {
             MenuItem Item(string text, Ui.SymbolRegular symbol, Action click)
             {
-                var item = new MenuItem { Header = text, Icon = Look.Icon(symbol) };
+                var item = new MenuItem { Header = Lang.Of(text), Tag = text, Icon = Look.Icon(symbol) };
                 item.Click += (_, __) => click();
                 return item;
             }
@@ -122,7 +123,11 @@ namespace Deepfall
                 Item("设置…", Ui.SymbolRegular.Settings24, () => panel.OpenSettings(null)), Item("重启后台", Ui.SymbolRegular.ArrowClockwise24, panel.RestartHost), new Separator(),
                 Item("退出 Deepfall", Ui.SymbolRegular.Power24, panel.Quit) })
                 menu.Items.Add(i);
-            menu.Opened += (_, __) => { resume.IsEnabled = panel.CanContinue; stop.IsEnabled = panel.CanStop; look.Header = panel.PetOn ? "切回极简胶囊" : "开启桌宠蓝铃"; };
+            menu.Opened += (_, __) =>
+            {
+                (resume.IsEnabled, stop.IsEnabled, look.Tag) = (panel.CanContinue, panel.CanStop, panel.PetOn ? "切回极简胶囊" : "开启桌宠蓝铃");
+                foreach (var i in menu.Items.OfType<MenuItem>()) i.Header = Lang.Of((string)i.Tag);
+            };
             return menu;
         }
     }

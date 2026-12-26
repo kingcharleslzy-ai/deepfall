@@ -32,7 +32,7 @@ namespace Deepfall
         static Runtime() => ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
 
         // node.exe and the DSH folder, ready; `app` holds runtime\package.json, package-lock.json and the animator CI built.
-        public static async Task<string[]> Ensure(string app, string root, Action<string>? say, CancellationToken stop)
+        public static async Task<string[]> Ensure(string app, string root, Action<FormattableString>? say, CancellationToken stop)
         {
             Directory.CreateDirectory(root);
             // A run cut short leaves its staging folders, which go, and the download part, which resumes.
@@ -66,27 +66,27 @@ namespace Deepfall
             return need.Where(f => { var p = Path.Combine(dsh, "node_modules", f); return !File.Exists(p) && !Directory.Exists(p); }).ToList();
         }
 
-        static async Task FetchNode(string root, string node, Action<string>? say, CancellationToken stop)
+        static async Task FetchNode(string root, string node, Action<FormattableString>? say, CancellationToken stop)
         {
             var name = "node-v" + Node + "-win-x64";
             var part = Path.Combine(root, name + ".zip.part");
             var path = "v" + Node + "/" + name + ".zip";
             var sources = await Order(NodeSources, path, stop);
             var clock = Stopwatch.StartNew();
-            var why = "";
+            FormattableString? why = null;
             // Each source at most twice, resuming what the attempt before left; a file that fails the check goes, and the
             // next attempt starts from zero.
             foreach (var s in sources.Concat(sources))
             {
-                var mirror = s == NodeSources[0] ? "" : "（国内镜像）";
+                FormattableString mirror = s == NodeSources[0] ? $"" : (FormattableString)$"（国内镜像）";
                 try { await Fetch(s + path, part, got => say?.Invoke($"准备中 1/3：下载运行环境 Node.js {Node}{mirror}，已下 {got / 1e6:0.0} / 41.2 MB，已用 {clock.Elapsed.TotalSeconds:0} 秒"), stop); }
-                catch (Exception e) when (!stop.IsCancellationRequested) { why = e.Message; continue; }
-                if (Sha256(part) == NodeSha) { why = ""; break; }
+                catch (Exception e) when (!stop.IsCancellationRequested) { why = Refusal.Of(e); continue; }
+                if (Sha256(part) == NodeSha) { why = null; break; }
                 File.Delete(part);
-                why = "校验不通过";
+                why = $"校验不通过";
             }
-            if (why != "") throw new Exception("运行环境 Node.js 没下载下来（" + why + "），检查网络后点「重试」。日志：" + Paths.Log);
-            say?.Invoke("准备中 1/3：解压运行环境…");
+            if (why != null) throw new Refusal($"运行环境 Node.js 没下载下来（{why}），检查网络后点「重试」。日志：{Paths.Log}");
+            say?.Invoke($"准备中 1/3：解压运行环境…");
             var stage = Path.Combine(root, ".s-" + Id());
             ZipFile.ExtractToDirectory(part, stage);
             stop.ThrowIfCancellationRequested();
@@ -95,7 +95,7 @@ namespace Deepfall
             File.Delete(part);
         }
 
-        static async Task InstallDsh(string node, string source, string animator, string dsh, string root, Action<string>? say, CancellationToken stop)
+        static async Task InstallDsh(string node, string source, string animator, string dsh, string root, Action<FormattableString>? say, CancellationToken stop)
         {
             var stage = Path.Combine(root, ".s-" + Id());
             Directory.CreateDirectory(stage);
@@ -104,19 +104,19 @@ namespace Deepfall
             foreach (var f in new[] { "npmrc", "npmrc-global" }) File.WriteAllText(Path.Combine(root, f), "");
             var cache = Path.Combine(root, "npm-cache");
             var clock = Stopwatch.StartNew();
-            var why = "";
+            FormattableString? why = null;
             long seen = 0;   // what npm's cache holds so far, the downloaded part kept across retries; never shown going back
             // Each source once, with one short retry; the second reuses from the cache what the first downloaded, by its sha512.
             foreach (var registry in await Order(Registries, "pnpm/-/pnpm-11.29.1.tgz", stop))
             {
-                var mirror = registry == Registries[0] ? "" : "（国内镜像）";
+                FormattableString mirror = registry == Registries[0] ? $"" : (FormattableString)$"（国内镜像）";
                 var code = await Npm(node, registry, stage, cache, root, () => say?.Invoke($"准备中 2/3：安装 DeepSeek 官方后台引擎{mirror}，已下载 {(seen = Math.Max(seen, Size(cache))) / 1e6:0} MB / 约 132 MB，已用 {clock.Elapsed.TotalSeconds:0} 秒"), stop);
                 Animate(animator, stage);
                 var lacking = Missing(stage, animator);
-                if (code == 0 && lacking.Count == 0) { why = ""; break; }
-                why = code != 0 ? "npm 退出码 " + code : "缺少 " + string.Join("、", lacking);
+                if (code == 0 && lacking.Count == 0) { why = null; break; }
+                why = code != 0 ? $"npm 退出码 {code}" : (FormattableString)$"缺少 {string.Join(Lang.Of("、"), lacking)}";
             }
-            if (why != "") { Remove(stage); throw new Exception("后台引擎没装好（" + why + "），已下载的部分留在缓存里，检查网络后点「重试」。日志：" + Paths.Log); }
+            if (why != null) { Remove(stage); throw new Refusal($"后台引擎没装好（{why}），已下载的部分留在缓存里，检查网络后点「重试」。日志：{Paths.Log}"); }
             stop.ThrowIfCancellationRequested();
             Swap(stage, dsh);
             Remove(cache);
@@ -132,7 +132,7 @@ namespace Deepfall
             "https://registry.npmmirror.com/-/binary/python-build-standalone/", "https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone/" };
         static readonly string[] Indexes = { "https://pypi.org/simple/", "https://pypi.tuna.tsinghua.edu.cn/simple/", "https://mirrors.ustc.edu.cn/pypi/simple/" };
 
-        public static async Task InstallOffice(string requirements, Action<string> say, CancellationToken stop)
+        public static async Task InstallOffice(string requirements, Action<FormattableString> say, CancellationToken stop)
         {
             var part = Office + ".part";
             Remove(part);
@@ -141,26 +141,26 @@ namespace Deepfall
             {
                 var clock = Stopwatch.StartNew();
                 var tgz = Path.Combine(part, "python.tar.gz");
-                var why = "";
+                FormattableString? why = null;
                 foreach (var s in await Order(PythonSources, Python, stop))
                 {
                     try { await Fetch(s + Python, tgz, got => say($"安装中：下载 Python 3.14（{new Uri(s).Host}），已下 {got / 1e6:0.0} / 23.8 MB，已用 {clock.Elapsed.TotalSeconds:0} 秒"), stop); }
-                    catch (Exception e) when (!stop.IsCancellationRequested) { why = e.Message; continue; }
-                    if (Sha256(tgz) == PythonSha) { why = ""; break; }
+                    catch (Exception e) when (!stop.IsCancellationRequested) { why = Refusal.Of(e); continue; }
+                    if (Sha256(tgz) == PythonSha) { why = null; break; }
                     File.Delete(tgz);
-                    why = "校验不通过";
+                    why = $"校验不通过";
                 }
-                if (why != "") throw new Exception("Python 没下载下来（" + why + "），官方源和国内镜像都没成功");
-                say("安装中：解压 Python…");
-                if (await Exec(Path.Combine(Environment.SystemDirectory, "tar.exe"), new[] { "-xzf", tgz, "-C", part }, () => { }, stop) != 0) throw new Exception("Python 解压失败");
+                if (why != null) throw new Refusal($"Python 没下载下来（{why}），官方源和国内镜像都没成功");
+                say($"安装中：解压 Python…");
+                if (await Exec(Path.Combine(Environment.SystemDirectory, "tar.exe"), new[] { "-xzf", tgz, "-C", part }, () => { }, stop) != 0) throw new Refusal($"Python 解压失败");
                 var python = Path.Combine(part, "python", "python.exe");
-                why = "官方源和国内镜像都没成功";
+                var installed = false;
                 foreach (var index in await Order(Indexes, "lxml/", stop))
                     if (await Exec(python, new[] { "-I", "-m", "pip", "--isolated", "install", "--disable-pip-version-check", "--no-input", "--only-binary", ":all:", "--require-hashes",
                         "--no-warn-script-location", "--progress-bar", "off", "--timeout", "15", "--retries", "1", "--cache-dir", Path.Combine(part, "cache"), "-i", index, "-r", requirements },
-                        () => say($"安装中：Word、Excel、PPT 组件（{new Uri(index).Host}），已用 {clock.Elapsed.TotalSeconds:0} 秒"), stop) == 0) { why = ""; break; }
-                if (why != "") throw new Exception("组件没装上，" + why);
-                if (await Exec(python, new[] { "-I", "-c", "import docx, openpyxl, pptx, lxml" }, () => { }, stop) != 0) throw new Exception("装好的组件打不开");
+                        () => say($"安装中：Word、Excel、PPT 组件（{new Uri(index).Host}），已用 {clock.Elapsed.TotalSeconds:0} 秒"), stop) == 0) { installed = true; break; }
+                if (!installed) throw new Refusal($"组件没装上，官方源和国内镜像都没成功");
+                if (await Exec(python, new[] { "-I", "-c", "import docx, openpyxl, pptx, lxml" }, () => { }, stop) != 0) throw new Refusal($"装好的组件打不开");
                 Swap(Path.Combine(part, "python"), Office);
             }
             finally { Remove(part); }
@@ -264,7 +264,7 @@ namespace Deepfall
             while (true)
             {
                 var read = body.ReadAsync(buffer, 0, buffer.Length, stop);
-                if (await Task.WhenAny(read, Task.Delay(30_000, stop)) != read) { stop.ThrowIfCancellationRequested(); throw new TimeoutException("30 秒没有收到数据"); }
+                if (await Task.WhenAny(read, Task.Delay(30_000, stop)) != read) { stop.ThrowIfCancellationRequested(); throw new Refusal($"30 秒没有收到数据"); }
                 var n = await read;
                 if (n == 0) return;
                 await part.WriteAsync(buffer, 0, n, stop);
