@@ -134,7 +134,8 @@ namespace Deepfall
                 env["DEEPFALL_PANEL_PIPE"] = @"\\.\pipe\" + pipeName;
                 // Every stored key goes from Credential Manager into the host's environment alone (the plugin's install gets
                 // none), never an argument or a file.
-                foreach (var m in Maker.All) if (Native.ReadSecret(m.Target) is { Length: > 0 } key) env[m.Env] = key;
+                foreach (var m in Maker.All) if (m != Maker.Custom && Native.ReadSecret(m.Target) is { Length: > 0 } key) env[m.Env] = key;
+                if (Maker.Kept() is var (route, _, _, secret)) (env["DEEPFALL_CUSTOM_ROUTE"], env[Maker.Custom.Env]) = (route, secret);
                 if (Maker.Relay.Length > 0) env["DEEPFALL_TRIAL_URL"] = Maker.Relay;
             }
             return Spawn(start, job);

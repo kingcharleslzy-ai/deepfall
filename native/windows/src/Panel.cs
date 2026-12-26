@@ -76,20 +76,20 @@ namespace Deepfall
         public string? Hears => OneMaker ? Vendor : (string?)State["voice"];
         public JToken? Model(string? id) => State["models"]?.FirstOrDefault(m => (string?)m["id"] == id);
         public string? ModelName => Vendor == null ? null : (string?)Model(Vendor)?["name"] ?? Maker.Of(Vendor)?.Name;
-        public static readonly FormattableString NoSpeech = $"Kimi 不带语音识别，先打字吧。";
-        public bool Deaf => Vendor == "kimi" && Hears == null;
+        public FormattableString NoSpeech => Vendor == "custom" ? $"{ModelName} 不带语音识别，先打字吧。" : (FormattableString)$"Kimi 不带语音识别，先打字吧。";
+        public bool Deaf => Vendor is "kimi" or "custom" && Hears == null;
         // What the relay said of the trial in use; or, with nobody in use, that the one picked needs its code again.
         public JObject? Trial => Vendor is "trial" or null ? State["trial"] as JObject : null;
         // Whether a state that names another maker is the host's word on the choice, not one from before it heard: after it
         // complained, or when asked again a while later.
         bool answered;
         readonly DispatcherTimer unanswered = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        // The trial is being left: said once the host is back. A host that does not let go of it in time is started again anyway;
-        // it has 5 seconds to tell the relay, and its session to close before that.
-        bool leaving;
+        // The trial, or the user's own address, is being left; of the trial it is said once the host is back. A host that does not
+        // let go of it in time is started again anyway; it has 5 seconds to tell the relay, and its session to close before that.
+        string? leaving;
         readonly DispatcherTimer overdue = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-        // Nothing new goes to a host that has yet to say it uses the one chosen, or that is letting go of the trial.
-        bool Settled => hostUp && Wanted == null && !leaving;
+        // Nothing new goes to a host that has yet to say it uses the one chosen, or that is letting go of one.
+        bool Settled => hostUp && Wanted == null && leaving == null;
         public void Use(string id)
         {
             CancelVoice();   // what was said to one maker never goes to another
@@ -386,8 +386,9 @@ namespace Deepfall
                         else Shown(want);
                     }
                     settings?.Refresh();
-                    if (back && leaving) { leaving = false; _ = SayLeft(); }
+                    if (back && leaving != null) { if (leaving == "trial") _ = SayLeft(); leaving = null; }
                     break;
+                case "tried": if ((string?)m["id"] == trying.id) trying.done?.TrySetResult(m); break;
                 case "blocklist": Blocked = m["apps"] as JArray ?? new JArray(); settings?.Refresh(); break;
                 case "found": settings?.Found(m["items"] as JArray ?? new JArray()); break;
                 case "animations": Animations = m["on"]?.Value<bool>() ?? true; settings?.Refresh(); break;
@@ -588,19 +589,32 @@ namespace Deepfall
         }
         public string HotkeyText => prefs.Hotkey;
         public void SetAutostart(bool on) { Autostart.Set(on); prefs.StartAtSignIn = on; prefs.Save(); }
-        // In the middle of leaving the trial the host may not have let go of it: it is told whom to use instead, a maker with a key.
-        public void RestartHost() => RestartHost(leaving ? Wanted ?? Maker.All.FirstOrDefault(m => m.Stored)?.Id : null);
+        // In the middle of leaving the trial, or the user's own address in use, the host may not have let go of it: it is told whom
+        // to use instead, a maker with a key.
+        public void RestartHost() => RestartHost(leaving == "trial" || leaving != null && leaving == Vendor ? Wanted ?? Maker.All.FirstOrDefault(m => m.Own && m.Stored)?.Id : null);
         // With the maker to run on once it is back, when a key was just saved for it.
         public void RestartHost(string? use) { overdue.Stop(); Wanted = use ?? Wanted; Down(); Say($"正在重启后台…"); host.Restart(); }
-        // Out of the trial, its pass already deleted: the host gives the pass up with the relay and asks for a restart. A host that is
-        // away starts again without it.
-        public void Leave()
+        // Out of the trial, its pass already deleted: the host gives the pass up with the relay and asks for a restart; the same for
+        // the user's own address, with nothing to give up. A host that is away starts again without it.
+        public void Leave(string whom)
         {
             CancelVoice();
-            (leaving, Wanted) = (true, null);
+            (leaving, Wanted) = (whom, null);
             if (!hostUp) { RestartHost(); return; }
-            host.Send(new { action = "leave" });
+            host.Send(whom == "trial" ? new { action = "leave" } : (object)new { action = "leave", text = whom });
             overdue.Start();
+        }
+        // The user's own address, tried by the host the way a task will use it. Nothing comes of a try once a newer one is sent or
+        // the host goes away. The key passes through the private pipe alone, and is written nowhere.
+        (string? id, System.Threading.Tasks.TaskCompletionSource<JObject?>? done) trying;
+        public System.Threading.Tasks.Task<JObject?> Try(string url, string model, string key)
+        {
+            trying.done?.TrySetResult(null);
+            var done = new System.Threading.Tasks.TaskCompletionSource<JObject?>();
+            trying = (Guid.NewGuid().ToString(), done);
+            if (hostUp) host.Send(new { action = "try", trying.id, text = new JObject { ["url"] = url, ["model"] = model, ["key"] = key }.ToString(Newtonsoft.Json.Formatting.None) });
+            else done.SetResult(new JObject { ["error"] = Lang.Of("后台还没准备好，等几秒再试。") });
+            return done.Task;
         }
         // The host's first answer can come before it has its keys, so a moment later.
         async System.Threading.Tasks.Task SayLeft()
@@ -613,7 +627,7 @@ namespace Deepfall
         // To the settings window open now, which may not be the one that asked.
         public void Tell(FormattableString text) => settings?.Say(text);
         // Without a host: nothing it said still holds, and speech it was to recognise is dropped.
-        void Down() { CancelVoice(); State = new JObject(); speech = hostUp = false; phase = "off"; settings?.Refresh(); }
+        void Down() { CancelVoice(); trying.done?.TrySetResult(null); State = new JObject(); speech = hostUp = false; phase = "off"; settings?.Refresh(); }
         public void CancelPrepare() => host.Cancel();
         public void Quit()
         {

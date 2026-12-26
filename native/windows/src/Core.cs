@@ -309,7 +309,16 @@ namespace Deepfall
         // with the relay's address has it, last in the table: nobody is put on it who did not choose it.
         public static readonly string Relay = Build.Given("Trial");
         public static readonly Maker Trial = new Maker("trial", "试用", "OpenAI", ".trial", "DEEPFALL_TRIAL_API_KEY", "", "", "有邀请码？填上直接用 GPT 6.2 Sol。");
-        public static readonly Maker[] All = Relay.Length > 0 ? own.Append(Trial).ToArray() : own;
+        // An address of the user's own that speaks one of OpenAI's interfaces, tried by the host before it is kept. One secret
+        // holds the route (interface, address, model) and, last, the key, "none" without one: another address never meets the
+        // key of the one before. Nobody is put on it who did not choose it.
+        public static readonly Maker Custom = new Maker("custom", "自己填", "", ".custom", "DEEPFALL_CUSTOM_API_KEY", "", "",
+            "接别家兼容 OpenAI 的模型，或者自己电脑上跑的。截图和指令发到你填的这个地址。它不带语音识别：连了 DeepSeek，说话的录音就发给 DeepSeek 识别；没连就先打字。");
+        public static (string route, string url, string model, string key)? Kept() =>
+            Native.ReadSecret(Custom.Target)?.Split(' ') is { Length: 4 } s ? (string.Join(" ", s.Take(3)), s[1], s[2], s[3]) : null;
+        public static readonly Maker[] All = (Relay.Length > 0 ? own.Append(Trial) : own).Append(Custom).ToArray();
+        // One a user can be moved to unasked.
+        public bool Own => this != Trial && this != Custom;
         // The first start offers it, but not where OpenAI does not serve.
         public static bool Offered => Relay.Length > 0 && !(Native.Region() is "CN" or "HK" or "MO");
         public FormattableString Place => Target.EndsWith("-intl") ? $"海外" : (FormattableString)$"国内";   // which of Kimi's two
@@ -333,6 +342,6 @@ namespace Deepfall
         }
         // Before a child starts: none of these variables left over from the user's own environment, nor DSH's other address for
         // DeepSeek, which would get the DeepSeek key and the recordings.
-        public static void DropKeys(System.Collections.Specialized.StringDictionary env) { foreach (var m in own.Append(Trial)) env.Remove(m.Env); env.Remove("DEEPFALL_TRIAL_URL"); env.Remove("DEEPSEEK_BASE_URL"); }
+        public static void DropKeys(System.Collections.Specialized.StringDictionary env) { foreach (var m in own.Append(Trial).Append(Custom)) env.Remove(m.Env); env.Remove("DEEPFALL_TRIAL_URL"); env.Remove("DEEPFALL_CUSTOM_ROUTE"); env.Remove("DEEPSEEK_BASE_URL"); }
     }
 }

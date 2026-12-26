@@ -172,6 +172,26 @@ Key 已存好，后台起来就能用。=Key saved. It'll work as soon as the ba
 试用这会儿有点挤，等几秒再试。=The trial is busy right now. Give it a few seconds.
 连不上试用服务器，看看网络再试。=Can't reach the trial server. Check your connection and try again.
 
+; ---- an address of the user's own ----
+自己填=Custom
+接别家兼容 OpenAI 的模型，或者自己电脑上跑的。截图和指令发到你填的这个地址。它不带语音识别：连了 DeepSeek，说话的录音就发给 DeepSeek 识别；没连就先打字。=Use any OpenAI-compatible model, or one running on your own computer. Your screenshots and instructions go to the address you enter. It doesn't handle voice: if DeepSeek is connected, your recordings go to DeepSeek to be turned into text. If not, type for now.
+兼容 OpenAI 的接口=OpenAI-compatible API
+型号要能看图、会调工具。试连会真发几个很小的请求。通了才存进 Windows 凭据管理器，然后自动重启后台，当前对话会结束。=The model must read images and call tools. A new address needs its key again. Testing sends a few very small real requests. If it works, it's saved in Windows Credential Manager, then Deepfall restarts by itself and this conversation ends.
+接口地址=Address
+型号名=Model name
+照服务商写的填=Exactly as your provider writes it
+已存，不换就留空=Saved. Leave empty to keep it
+换地址要重填；自己电脑上的可以不填=Optional on your own computer
+试连并保存=Test and save
+删除这个接口=Delete this address
+填好下面三样，试通了就能用=Fill in the three fields below and test them
+先填接口地址和型号名。=Enter the address and model name first.
+正在试连，最多等两分钟…=Testing. This can take up to two minutes…
+后台还没准备好，等几秒再试。=Deepfall isn't ready yet. Try again in a few seconds.
+没试成，再试一次。=The test didn't finish. Try again.
+试通了，已保存，后台正在重启。=It works and it's saved. Restarting to use it…
+{0} 不带语音识别，先打字吧。={0} doesn't support voice, so type for now.
+
 ; ---- settings: Block list ----
 禁止名单=Block list
 名单里的应用 Deepfall 一律不碰=Deepfall never touches the apps on this list
