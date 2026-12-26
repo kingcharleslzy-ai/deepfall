@@ -24,7 +24,7 @@ import { join, lang, tongue, tr } from './lang.ts'
 import { complaint, faultOf, trial, vendorOf, vendors } from './model.ts'
 import { refusal, type Blocklist, type Known } from './blocklist.ts'
 import { expLog, expOn } from './exp-log.ts'
-import { closedTail, pick, snapshot, teachGate, unmark, type Mark, type Teach } from './teach.ts'
+import { absentTail, closedTail, pick, snapshot, teachGate, unmark, type Mark, type Teach } from './teach.ts'
 import { win, winHelpers, winKilling, winLaunching, winOpen, winPick, winScripting } from './win.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -1111,9 +1111,13 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     await run.refresh?.(content)
     if (run.shown && !exec.signal.aborted) content.push(...run.shown)
     const s = current
-    // A program that read the window in a teaching session shows the model the newest numbered digest, no tree or frame.
+    // A program that read the window in a teaching session shows the model the newest numbered digest, no tree or frame;
+    // the opening read's word on an app that is not running stays with it.
     const snap = !result.isError && run.snap && s && s.agent === exec.agent ? s.teach?.snap : undefined
-    if (snap) content.splice(0, content.length, ...content.filter(c => c.type === 'image'), { type: 'text' as const, text: snap.digest })
+    if (snap) {
+      const absent = content.map(c => c.type === 'text' ? c.text.match(new RegExp('「[^」\\n]{1,60}' + absentTail))?.[0] : undefined).find(Boolean)
+      content.splice(0, content.length, ...content.filter(c => c.type === 'image'), { type: 'text' as const, text: snap.digest + (absent ? '\n' + absent : '') })
+    }
     const table = !result.isError && s && s.agent === exec.agent && s.view.phase === 'active' && !s.failure && !s.teach
       ? await scan(content, exec.signal) : undefined
     // Reuse the existing read. No extra screenshots or tool calls, and no

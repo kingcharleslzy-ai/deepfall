@@ -339,7 +339,7 @@
 "更换账号后将重启 Deepfall 后台，当前对话会结束。" = "Changing accounts restarts Deepfall and ends this conversation.";
 "新存的 Key 要重启后台才生效，当前对话会结束。" = "A new key needs a restart, which ends this conversation.";
 "立即重启生效" = "Restart now";
-"后台没有重启成功，请重试。" = "The background service didn't restart. Try again.";
+"后台没有重启成功，请再试一次，也可以点菜单栏图标里的“重启后台”。" = "The background service didn't restart. Try again, or choose Restart background service from the menu bar icon.";
 "后台没有重启成功，请重试" = "The background service didn't restart. Try again.";
 "密钥已删除。正在重启后台…" = "Key deleted. Restarting the background service…";
 "密钥已删除。一把 Key 都没有了，重启后在这页填一把就能用。" = "Key deleted. That was your last one, so add another here after the restart.";

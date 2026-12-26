@@ -23,6 +23,9 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     // The host's answer to `settings`: the model in use, keychain and the computer-use component.
     var host: [String: Any] { setup.host }
     @Published var busy = ""
+    // Runs while a restart is under way, and the buttons that start one wait for it: this panel goes with the old host,
+    // so still being here at its end means there was no restart.
+    @Published var restarting: Timer?
     static let plist = NSHomeDirectory() + "/Library/LaunchAgents/app.deepfall.host.plist"
     static let job = "gui/\(getuid())/app.deepfall.host"
     lazy var window: NSWindow = {
@@ -31,7 +34,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         w.title = tr("Deepfall 设置")
         w.isReleasedWhenClosed = false
         w.delegate = self
-        w.contentViewController = NSHostingController(rootView: SettingsView(model: self, setup: setup))
+        w.contentViewController = NSHostingController(rootView: SettingsView(model: self, setup: setup).environment(\.window, w))
         return w
     }()
     static let size = NSSize(width: 720, height: 500)
@@ -121,7 +124,17 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         busy = saying
         leaving = action == "leave"
         if let pane { UserDefaults.standard.set(pane.rawValue, forKey: "settings.reopen") }
+        restarting?.invalidate()
+        restarting = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in self?.stayed() }
         app.emit(action)
+    }
+    private func stayed() {
+        restarting?.invalidate()
+        restarting = nil
+        setup.keepAccount = false
+        UserDefaults.standard.removeObject(forKey: "settings.reopen")
+        busy = tr("后台没有重启成功，请再试一次，也可以点菜单栏图标里的“重启后台”。")
+        app.say(tr("后台没有重启成功，请重试"))
     }
     // Set while the host gives the trial up; the next launch says who answers from then on.
     private var leaving = false
@@ -129,10 +142,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         if leaving { UserDefaults.standard.set(true, forKey: "trial.left") }
         setup.activate { [weak self] ok in
             self?.setup.keepAccount = false
-            guard !ok else { return }
-            UserDefaults.standard.removeObject(forKey: "settings.reopen")
-            self?.busy = tr("后台没有重启成功，请重试。")
-            self?.app.say(tr("后台没有重启成功，请重试"))
+            if !ok { self?.stayed() }
         }
     }
 
@@ -388,7 +398,7 @@ struct SettingsView: View {
             if v.maker == "kimi" { KimiSide(setup: setup) }
             HStack {
                 KeyField(setup: setup, vendor: v, prompt: tr("粘贴 {模型} 的 Key（⌘V）", ["模型": v.name])).id(v.id)
-                if setup.saved.contains(v.id) { Button(tr("删除密钥")) { drop(v) }.disabled(!model.busy.isEmpty) }
+                if setup.saved.contains(v.id) { Button(tr("删除密钥")) { drop(v) }.disabled(model.restarting != nil) }
             }
             KeyLine(key: key, company: v.company, saved: setup.fresh.contains(v.id) ? tr("Key 已存入钥匙串，重启后台后生效") : tr("Key 已存入钥匙串"))
             VendorLinks(vendor: v)
@@ -398,7 +408,7 @@ struct SettingsView: View {
         if v.id == "deepseek", setup.dailyLogin {
             Section {
                 LabeledContent {
-                    Button(tr("改用日常 DSH 登录")) { setup.account = "daily"; model.switched = true; model.restart() }.disabled(!model.busy.isEmpty)
+                    Button(tr("改用日常 DSH 登录")) { setup.account = "daily"; model.switched = true; model.restart() }.disabled(model.restarting != nil)
                 } label: { VStack(alignment: .leading, spacing: 2) { Text(tr("本机已登录日常 DSH")); caption(tr("只复用登录，不读取登录文件内容；钥匙串里的 Key 保留")) } }
             }
         }
@@ -407,9 +417,9 @@ struct SettingsView: View {
                 caption(!model.busy.isEmpty ? model.busy : v.id == "deepseek" ? tr("更换账号后将重启 Deepfall 后台，当前对话会结束。") : tr("新存的 Key 要重启后台才生效，当前对话会结束。"))
                 Spacer()
                 if model.switched || !setup.fresh.isEmpty {
-                    Button(tr("立即重启生效")) { restart(v) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(!model.busy.isEmpty)
+                    Button(tr("立即重启生效")) { restart(v) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(model.restarting != nil)
                 } else {
-                    Button(tr("立即重启生效")) { restart(v) }.buttonStyle(.bordered).disabled(!model.busy.isEmpty)
+                    Button(tr("立即重启生效")) { restart(v) }.buttonStyle(.bordered).disabled(model.restarting != nil)
                 }
             }
         }
@@ -418,7 +428,7 @@ struct SettingsView: View {
     @ViewBuilder func trial(_ v: Setup.Vendor) -> some View {
         let given = setup.saved.contains(v.id)
         Section {
-            HStack { KeyField(setup: setup, vendor: v, prompt: tr("邀请码"), button: given ? tr("保存") : tr("开始试用")) { restart(v) } }.disabled(!model.busy.isEmpty)
+            HStack { KeyField(setup: setup, vendor: v, prompt: tr("邀请码"), button: given ? tr("保存") : tr("开始试用")) { restart(v) } }.disabled(model.restarting != nil)
             KeyLine(key: setup.checks[v.id] ?? .none, company: "", saved: "")
             VendorLinks(vendor: v)
         } header: { Text(given ? tr("换一个新码") : tr("邀请码")) } footer: { caption(model.busy.isEmpty ? tr("领到后会自动重启后台，当前对话会结束。") : model.busy) }
@@ -428,7 +438,7 @@ struct SettingsView: View {
                     guard setup.drop(v) else { return }
                     setup.keepAccount = true
                     model.restart(saying: tr("正在退出试用…"), by: "leave")
-                }.disabled(!model.busy.isEmpty)
+                }.disabled(model.restarting != nil)
             }
         }
     }
@@ -669,16 +679,18 @@ struct SettingsView: View {
 
 // Rows the settings pane and the onboarding card share: the key being typed, Kimi's side, the check's outcome and the company's pages.
 // What is typed lives and dies with this field, given its company's id: gone with another company, side or page, and
-// when a window closes, which keeps its views.
+// when its own window closes, which keeps its views. Any other window closing, a menu's included, leaves it alone.
+extension EnvironmentValues { @Entry var window: NSWindow? }
 struct KeyField: View {
     let setup: Setup, vendor: Setup.Vendor, prompt: String
+    @Environment(\.window) private var window
     var button = tr("验证并保存"), done: () -> Void = {}
     @State private var text = ""
     var body: some View {
         // An invite code is short and typed by hand, so it can be read back.
         Group { if vendor.id == "trial" { TextField("", text: $text, prompt: Text(prompt)) } else { SecureField("", text: $text, prompt: Text(prompt)) } }.labelsHidden()
             .textFieldStyle(.roundedBorder).onSubmit { setup.verify(text, vendor, then: done) }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in text = "" }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)) { _ in text = "" }
         Button(button) { setup.verify(text, vendor, then: done) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
     }
 }
