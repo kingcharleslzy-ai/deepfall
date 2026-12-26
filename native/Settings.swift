@@ -120,13 +120,13 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     }
     // The host closes its session first and answers `restart`; writing the login
     // item then restarts it with the chosen account, and the new panel reopens here.
-    func restart(_ pane: Pane? = .account, saying: String = tr("正在重启后台…"), by action: String = "restart") {
+    func restart(_ pane: Pane? = .account, saying: String = tr("正在重启后台…"), by action: String = "restart", of whom: String? = nil) {
         busy = saying
-        leaving = action == "leave"
+        leaving = action == "leave" && whom == nil
         if let pane { UserDefaults.standard.set(pane.rawValue, forKey: "settings.reopen") }
         restarting?.invalidate()
         restarting = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in self?.stayed() }
-        app.emit(action)
+        app.emit(action, text: whom)
     }
     private func stayed() {
         restarting?.invalidate()
@@ -385,7 +385,7 @@ struct SettingsView: View {
         if !setup.older {
             Section {
                 Picker(tr("用哪家的模型"), selection: Binding(get: { setup.maker }, set: { setup.pick($0) })) {
-                    ForEach(Setup.vendors.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
+                    ForEach(Setup.vendors.filter { $0.id == $0.maker && ($0.id != "custom" || setup.customizable) }, id: \.id) { Text($0.name).tag($0.id) }
                 }.pickerStyle(.segmented)
                 VStack(alignment: .leading, spacing: 4) {
                     if setup.maker.isEmpty { Text(tr("没读出你上次选的是哪家，点一下要用的那家。")) } else {
@@ -398,7 +398,7 @@ struct SettingsView: View {
                 if setup.maker == "deepseek" { origin }
             } footer: { caption(tr("连上的几家点一下就换，会开启新对话。")) }
         } else { Section { origin } }
-        if v.id == "trial" { trial(v) } else if !setup.maker.isEmpty { own(v, key) }
+        if v.id == "trial" { trial(v) } else if v.id == "custom" { custom(v) } else if !setup.maker.isEmpty { own(v, key) }
     }
     @ViewBuilder func own(_ v: Setup.Vendor, _ key: Setup.Key) -> some View {
         Section {
@@ -449,6 +449,25 @@ struct SettingsView: View {
             }
         }
     }
+    // An address of the user's own, tried with a real request; one that works takes over at once, with the restart it needs.
+    @ViewBuilder func custom(_ v: Setup.Vendor) -> some View {
+        let given = setup.saved.contains(v.id)
+        Section {
+            AddressFields(setup: setup, given: given) { restart(v) }.disabled(model.restarting != nil)
+            KeyLine(key: setup.checks[v.id] ?? .none, company: "", saved: "", asking: tr("正在试连，最多等两分钟…"))
+        } header: { Text(tr("兼容 OpenAI 的接口")) } footer: {
+            caption(model.busy.isEmpty ? tr("型号要能看图、会调工具。试连会真发几个很小的请求。通了才存进钥匙串，然后自动重启后台，当前对话会结束。") : model.busy)
+        }
+        if given {
+            Section {
+                Button(tr("删除这个接口")) {
+                    guard setup.drop(v) else { return }
+                    setup.keepAccount = true
+                    model.restart(saying: tr("正在重启后台…"), by: "leave", of: v.id)
+                }.disabled(model.restarting != nil)
+            }
+        }
+    }
     var origin: some View { LabeledContent(tr("当前来源")) { Text(model.source).foregroundStyle(whaleBlue) } }
     // Another company's key leaves the login item's DeepSeek account as it is.
     func restart(_ v: Setup.Vendor, saying: String = tr("正在重启后台…")) {
@@ -468,12 +487,13 @@ struct SettingsView: View {
             return tr(setup.saved.contains(v.id) ? used ? "现在用的是{来源一}那把，重启后台就换过去。" : "存的是{来源一}那把，重启后台就换过去。"
                 : used ? "现在用的是{来源一}那把。填好{来源二}的 Key 就换过去。" : "存的是{来源一}那把。填好{来源二}的 Key 就换过去。", ["来源一": other.side, "来源二": v.side])
         }
+        if v.id == "custom", !setup.connected(v.id) { return tr("填好下面三样，试通了就能用") }
         if v.id == "trial", !setup.connected(v.id) || setup.remaining != nil { return tr("有邀请码？填上直接用 GPT 6.2 Sol。") }
         return setup.ready(v.maker) ? tr("正在换过去…") : setup.connected(v.maker) ? tr("重启后台就能用") : tr("填好 Key 就能用")
     }
     // Who hears speech, for the company in use only: that is what the host reports.
     func spoken(_ v: Setup.Vendor) -> String? {
-        guard setup.vendor == v.maker, v.id != "trial", let voice = model.host["voice"] else { return nil }
+        guard setup.vendor == v.maker, !["trial", "custom"].contains(v.id), let voice = model.host["voice"] else { return nil }
         guard let by = Setup.vendors.first(where: { $0.id == voice as? String }) else { return v.maker == "kimi" ? tr("Kimi 不带语音识别，先打字吧") : nil }
         return tr(by.maker == v.maker ? "说话由 {公司} 识别。" : "{模型} 没有语音识别，用的是 {公司} 的。", ["模型": v.name, "公司": by.name])
     }
@@ -619,8 +639,8 @@ struct SettingsView: View {
             Picker(tr("思考等级"), selection: Binding(get: { model.host["thinking"] as? String ?? "low" },
                 set: { model.app.emit("thinking", text: $0) })) {
                 ForEach(levels, id: \.0) { Text($0.1).tag($0.0) }
-            }.pickerStyle(.segmented).disabled(model.host.isEmpty)
-        } footer: { caption(tr("默认是低，复杂任务更容易做完；") + (levels.contains { $0.0 == "off" } ? tr("只做简单小事、想更快，可以选关闭。") : tr("这家的模型关不掉思考。")) + tr("切换会开启新对话。")) }
+            }.pickerStyle(.segmented).disabled(model.host.isEmpty || unleveled)
+        } footer: { caption(unleveled ? tr("自己填的这个型号没有等级可选，怎么思考由它自己定。") : tr("默认是低，复杂任务更容易做完；") + (levels.contains { $0.0 == "off" } ? tr("只做简单小事、想更快，可以选关闭。") : tr("这家的模型关不掉思考。")) + tr("切换会开启新对话。")) }
         Section {
             HStack {
                 VStack(alignment: .leading, spacing: 2) { Text(tr("办公文档直编（Word / Excel / PPT）")); caption(model.officeLine) }
@@ -632,6 +652,7 @@ struct SettingsView: View {
         } header: { Text(tr("可选扩展")) } footer: { caption(tr("装好后，你点名的 Word、表格和演示文稿可以直接在文件里批量修改，一次改完更准。下载约 40 MB，占用约 120 MB，只放在它自己的文件夹里，不碰系统 Python，随时可卸载；装好或卸载后自动重启后台生效。")) }
     }
 
+    var unleveled: Bool { setup.vendor == "custom" && (model.host["levels"] as? [String] ?? []).isEmpty }
     // Only the levels the model in use has; an older host names none and has all four.
     var levels: [(String, String)] {
         let has = model.host["levels"] as? [String] ?? []
@@ -701,6 +722,28 @@ struct KeyField: View {
         Button(button) { setup.verify(text, vendor, then: done) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
     }
 }
+// The three things an address of the user's own takes. The key goes with this view and with its window, as in KeyField.
+struct AddressFields: View {
+    @ObservedObject var setup: Setup
+    let given: Bool, done: () -> Void
+    @Environment(\.window) private var window
+    @State private var url = ""
+    @State private var model = ""
+    @State private var key = ""
+    private var same: Bool { given && setup.address?.url == url.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var ready: Bool { !url.isEmpty && !model.isEmpty && setup.checks["custom"] != .checking }
+    var body: some View {
+        Group {
+            LabeledContent(tr("接口地址")) { TextField("", text: $url, prompt: Text(verbatim: "https://api.example.com/v1")).labelsHidden() }
+            LabeledContent(tr("型号名")) { TextField("", text: $model, prompt: Text(tr("照服务商写的填"))).labelsHidden() }
+            LabeledContent("Key") { SecureField("", text: $key, prompt: Text(same ? tr("已存，不换就留空") : tr("换地址要重填；自己电脑上的可以不填"))).labelsHidden() }
+            HStack { Spacer(); Button(tr("试连并保存"), action: test).disabled(!ready) }
+        }.textFieldStyle(.roundedBorder).autocorrectionDisabled().onSubmit(test)
+            .onAppear { if let now = setup.address { (url, model) = now } }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)) { _ in key = "" }
+    }
+    private func test() { if ready { setup.test(url, model, key, then: done) } }
+}
 struct KimiSide: View {
     @ObservedObject var setup: Setup
     var body: some View {
@@ -709,9 +752,10 @@ struct KimiSide: View {
 }
 struct KeyLine: View {
     let key: Setup.Key, company: String, saved: String
+    var asking: String?
     var body: some View {
         switch key {
-        case .checking: Label(company.isEmpty ? tr("正在核对邀请码…") : tr("正在向 {公司} 免费验证…", ["公司": company]), systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
+        case .checking: Label(asking ?? (company.isEmpty ? tr("正在核对邀请码…") : tr("正在向 {公司} 免费验证…", ["公司": company])), systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
         case .saved: Label(saved, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
         case .rejected(let why): Label(why, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
         case .none: EmptyView()

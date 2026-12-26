@@ -21,8 +21,8 @@ final class Setup: ObservableObject {
         var side: String { id == "kimi-intl" ? tr("海外") : tr("国内") }
         var item: String { id == "deepseek" ? Setup.service : Setup.service + "." + id }
     }
-    // The user's own companies, then the invite trial where there is one.
-    static var vendors: [Vendor] { own + (trial.map { [$0] } ?? []) }
+    // The user's own companies, then the invite trial where there is one, then the user's own address.
+    static var vendors: [Vendor] { own + (trial.map { [$0] } ?? []) + [custom] }
     static var own: [Vendor] { [
         Vendor(id: "deepseek", name: "DeepSeek", company: "DeepSeek", list: "https://api.deepseek.com/models",
                about: tr("默认用它，花得最少。填 DeepSeek 平台的 Key，或者直接用本机日常 DSH 的登录。"),
@@ -45,6 +45,11 @@ final class Setup: ObservableObject {
         Vendor(id: "trial", name: tr("试用"), company: "", list: $0 + "/v1/trial/redeem",
                about: tr("试用时，截图、指令和录音会先经过 Deepfall 的中转服务器，再发给 OpenAI。中转只记用量，不留内容。"), links: [(tr("了解详情"), $0 + "/privacy")])
     } }
+    // An address of the user's own, kept in one keychain item with its key: "dialect address model key". Settings alone offers it.
+    static var custom: Vendor {
+        Vendor(id: "custom", name: tr("自己填"), company: "", list: "",
+               about: tr("接别家兼容 OpenAI 的模型，或者自己电脑上跑的。截图和指令发到你填的这个地址。它不带语音识别：连了 DeepSeek，说话的录音就发给 DeepSeek 识别；没连就先打字。"), links: [])
+    }
     // The onboarding offers it outside the regions OpenAI leaves out; the settings always do.
     static let invites = relay != nil && !["CN", "HK", "MO"].contains(Locale.current.region?.identifier ?? "")
     static let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Deepfall")
@@ -77,6 +82,8 @@ final class Setup: ObservableObject {
     // Started by the host through its pipe: installed, and the host answers permission questions.
     let bridged: Bool
     var emit: (String, String?) -> Void = { _, _ in }
+    // The same with a number the answer carries.
+    var ask: (String, String, String) -> Void = { _, _, _ in }
     var pickHotkey: (Int) -> Void = { _ in }
     var tryPrompt: (String) -> Void = { _ in }
     var installed: (Bool) -> Void = { _ in }
@@ -119,9 +126,10 @@ final class Setup: ObservableObject {
         else if told != wanted { send(wanted) }
     }
     // Every pick goes out, whatever the host last said: it may still be on its way to the one before, and the last one holds.
-    func pick(_ maker: String) { if maker != "trial" { forgo() }; told = nil; wanted = maker; send(maker) }
+    func pick(_ maker: String) { if maker != "trial" { forgo() }; if maker != "custom" { untry() }; told = nil; wanted = maker; send(maker) }
     // Skipped, gone back or another company picked while a code is still being checked: a late yes changes nothing.
     func forgo() { if checks["trial"] == .checking { asking["trial", default: 0] += 1; checks["trial"] = nil } }
+    func untry() { if trying != nil { trying = nil; checks["custom"] = nil } }
     // The trial also before the host has its pass: whoever was given one is on it, never on a key of their own meanwhile.
     private func send(_ maker: String) { if ready(maker) || maker == "trial" && connected(maker) { told = maker; emit("model", maker) } }
     // The vendor on show, and Kimi's side of it. Empty: the host could not read which was picked, so none is shown as picked.
@@ -332,6 +340,43 @@ final class Setup: ObservableObject {
         }.resume()
         session.finishTasksAndInvalidate()
     }
+    // The address in use, or the one stored since the host started, to fill the fields with; without `custom` it is an older host.
+    @Published private var kept: (url: String, model: String)?
+    var address: (url: String, model: String)? {
+        kept ?? (host["custom"] as? [String: Any]).flatMap { now in (now["url"] as? String).flatMap { url in (now["model"] as? String).map { (url, $0) } } }
+    }
+    var customizable: Bool { host.keys.contains("custom") }
+    // The host tries the address the way a task will use it; only one that works is stored, over the one before. A key left
+    // empty is the stored one while the address is the stored one, and no key otherwise: a key never goes to another address.
+    private var trying: (id: String, key: String, then: () -> Void)?
+    func test(_ url: String, _ model: String, _ typed: String, then: @escaping () -> Void) {
+        let url = url.trimmingCharacters(in: .whitespacesAndNewlines), id = UUID().uuidString
+        var key = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if key.isEmpty, saved.contains("custom") {
+            let row = Settings.output("/usr/bin/security", ["find-generic-password", "-s", Setup.custom.item, "-w"]).trimmingCharacters(in: .newlines).split(separator: " ").map(String.init)
+            if row.count == 4, row[1] == url { key = row[3] }
+        }
+        guard let text = (try? JSONSerialization.data(withJSONObject: ["url": url, "model": model, "key": key])).map({ String(decoding: $0, as: UTF8.self) }) else { return }
+        checks["custom"] = .checking
+        trying = (id, key.isEmpty ? "none" : key, then)
+        ask("try", text, id)
+    }
+    func tried(_ said: [String: Any]) {
+        guard let now = trying, said["id"] as? String == now.id else { return }
+        trying = nil
+        guard let route = said["route"] as? String else { checks["custom"] = .rejected(said["error"] as? String ?? tr("没试成，再试一次。")); return }
+        let row = route + " " + now.key, parts = row.split(separator: " ").map(String.init)
+        guard parts.count == 4, row.range(of: "^[ !#-\\[\\]-~]+$", options: .regularExpression) != nil,
+              Setup.run("/usr/bin/security", ["-i"], input: "add-generic-password -U -a Deepfall -s \(Setup.custom.item) -w \"\(row)\"\n") == 0 else {
+            checks["custom"] = .rejected(tr("钥匙串没有保存成功，请再试一次。")); return
+        }
+        checks["custom"] = nil
+        kept = (parts[1], parts[2])
+        saved.insert("custom")
+        fresh.insert("custom")
+        pick("custom")
+        now.then()
+    }
     // The relay is one address: a redirect is an answer like any other, never followed with the code in hand.
     private final class Straight: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -381,6 +426,7 @@ final class Setup: ObservableObject {
     // Deletes this vendor's key only; the host lets go of it at the restart that follows.
     func drop(_ v: Vendor) -> Bool {
         asking[v.id, default: 0] += 1
+        if v.id == "custom" { untry() }
         guard erase(v) else { checks[v.id] = .rejected(tr("钥匙串没有删成功，请再试一次。")); return false }
         checks[v.id] = nil
         // DeepSeek goes back to the source the login item has, so a key stored over the daily login leaves that login in use.
@@ -392,7 +438,7 @@ final class Setup: ObservableObject {
         return true
     }
     // Nothing left to work with, the daily login the running host uses included.
-    var bare: Bool { !Setup.vendors.contains { connected($0.maker) && ($0.id != "trial" || vendor == "trial") } && !(ready("deepseek") && host["keychain"] as? Bool != true) }
+    var bare: Bool { !Setup.vendors.contains { connected($0.maker) && (!["trial", "custom"].contains($0.id) || vendor == $0.id) } && !(ready("deepseek") && host["keychain"] as? Bool != true) }
     // Why a check failed, or nil for a good key: 402 and 429 are a valid key with no balance or at its limit.
     // Google answers a wrong key with 400 and a reason; a region a company does not serve is no fault of the key.
     static func refusal(_ v: Vendor, _ status: Int, _ body: Data?) -> String? {

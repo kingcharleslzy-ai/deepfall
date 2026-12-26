@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { askTrial, checkRoutes, complaint, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, trial, unconnected, unread, using, vendorOf, vendors, type Fault, type Left, type Thinking, type Vendor } from './model.ts'
+import { askTrial, checkRoutes, complaint, connected, custom, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, trial, unconnected, unread, using, vendorOf, vendors, type Fault, type Left, type Thinking, type Vendor } from './model.ts'
 import { installPanel, ownBuild } from './panel.ts'
 import { openPanelSession } from './session.ts'
 import { installControl, Unsent } from './control.ts'
@@ -24,6 +24,7 @@ import { findAppsParams, installBlocklist, pickApps, refusal } from './blocklist
 import { nativeControl, probeFrame } from './frame.ts'
 import { expLog, installExpLog } from './exp-log.ts'
 import { hear, installVoices } from './voice.ts'
+import { tryCustom } from './custom.ts'
 import { teachRules } from './teach.ts'
 import { lang, setLang, settle, tongue, tr } from './lang.ts'
 import { win, winGuidance, winOfficeGuidance } from './win.ts'
@@ -487,16 +488,28 @@ export function apply(ctx: Context) {
       await taken
       return
     }
+    // The user's own address, tried before the panel keeps it. A newer try ends the one before; only the row goes back, never the key.
+    if (action === 'try') {
+      trying?.abort()
+      const run = trying = new AbortController(), typed = (name: string) => String((JSON.parse(text ?? '{}') as Record<string, unknown>)[name] ?? '')
+      // Whatever goes wrong is not told in its own words, which may quote the message and so the key.
+      const said = await (async () => tryCustom(ctx, { url: typed('url'), model: typed('model'), key: typed('key') }, run.signal))()
+        .catch(() => ({ error: tr('没试成，再试一次。') }))
+      if (!run.signal.aborted) panel.send({ type:'tried', id, ...said })
+      return
+    }
     // An account change: close the private session first; the panel then rewrites the login item, which restarts the host.
-    // Leaving the trial is one too: the panel has dropped its pass, which is given up here, and then nobody is picked.
+    // Leaving the trial or the user's own address is one too: the panel has dropped its pass or key, a pass is given up here, and
+    // then nobody is picked.
     if (action === 'restart' || action === 'leave') {
       listening?.abort()
       restarting = true
       changes++
       await end().catch(() => undefined)
       if (action === 'leave') {
-        await askTrial(ctx, 'DELETE')
-        if ((await settings.get()).vendor === 'trial') await settings.set({ vendor: undefined })
+        const gone = text === 'custom' ? text : 'trial'
+        if (gone === 'trial') await askTrial(ctx, 'DELETE')
+        if ((await settings.get()).vendor === gone) await settings.set({ vendor: undefined })
       }
       panel.send({ type:'restart' })
       // Still here by then: the restart did not go through.
@@ -590,15 +603,16 @@ export function apply(ctx: Context) {
     if (action !== 'submit' || stop) panel.send({type:'status', ...state, stopped:stop})
   }
   let watching: ReturnType<typeof setInterval> | undefined
+  let trying: AbortController | undefined
   let framing: Promise<void> | undefined
   const stale = () => !opening && !!session && (memoDirty || tongue() !== lang() || blocklist.list() !== listAt || !!lastDoneAt && Date.now() - lastDoneAt > 10 * 60_000)
     && controller.status(session.agent).phase === 'ready'
   // Whose recognizer hears the user: the vendor in use, or DeepSeek's where the table says so; none without that one's key.
   const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor
-  // Why nobody is: the trial was picked and its pass is not there, what was picked could not be read, or no company is connected.
+  // Why nobody is: the trial was picked and its pass is not there, what was picked, or the user's own address, could not be read, or no company is connected.
   const nobody = async () => {
     const { vendor: picked } = await settings.get()
-    return trial && picked === 'trial' ? complaint(trial, { fault: 'key' }) : tr(picked === '' ? unread : unconnected)
+    return trial && picked === 'trial' ? complaint(trial, { fault: 'key' }) : tr(picked === '' || picked === 'custom' ? unread : unconnected)
   }
   // What the relay last said of the trial in use: its numbers, or the refusal that ends it.
   let left: Left | Fault | undefined, rounds = 0, newest = 0
@@ -632,7 +646,8 @@ export function apply(ctx: Context) {
     // The version this host really loaded, so the panel can tell a stale plugin from its own build, and the
     // package's own skins folder: the built-in pet ships once, here, never inside the app.
     panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
-      vendor:now?.id ?? (picked === '' ? '' : null), models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:row ? trialState(row) : null } })
+      vendor:now?.id ?? (picked === '' || picked === 'custom' ? '' : null), models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:row ? trialState(row) : null },
+      custom:custom ? { url:custom.routes[0]!.url, model:custom.model } : null })
   }
   const pushPermissions = async () => {
     const state = await ctx.get('cuaAccess')?.systemStatus().catch(() => undefined)

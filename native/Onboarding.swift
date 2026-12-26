@@ -469,7 +469,8 @@ struct OnboardingView: View {
     }
 
     var account: some View {
-        let v = setup.shown, key = setup.key(v), own = v.id == "deepseek"
+        // An address of the user's own is a matter for Settings: in use, it stays so and is not on show here.
+        let v = setup.shown.id == "custom" ? Setup.own[0] : setup.shown, key = setup.key(v), own = v.id == "deepseek"
         return VStack(alignment: .leading, spacing: 14) {
             title(tr("连上模型"), setup.trialing ? setup.welcomed : tr("Key 先免费验证一次，通过后才存进本机钥匙串。以后在设置里随时能换。")).frame(maxWidth: .infinity)
             if !setup.older, !setup.trialing {

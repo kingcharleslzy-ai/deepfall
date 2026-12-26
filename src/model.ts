@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { defineDomain } from '@deepseek-ai/dsh-storage-domain'
+import { BlockList, isIP } from 'node:net'
 import * as z from 'zod/mini'
 import type { ZodType } from 'zod'
 import { tr } from './lang.ts'
@@ -34,6 +35,8 @@ export type Vendor = {
   pay: string
   // What pi-ai must keep with a tool call this package wrote itself (a teaching session's first look), so the next request may carry it.
   replay?: { response: object, blocks: object[] }
+  // What DSH cannot know of a route its own catalogue does not have.
+  profile?: Parameters<PiAiProviderRegistration['replace']>[0]
 }
 
 // Every difference between the vendors, here only. In the order a vendor is taken when none was picked, or the picked one
@@ -71,7 +74,41 @@ const own: readonly Vendor[] = [
 const relay = URL.canParse(process.env.DEEPFALL_TRIAL_URL ?? '') ? new URL(process.env.DEEPFALL_TRIAL_URL!) : undefined
 export const trial: Vendor | undefined = relay?.protocol === 'https:' ? own.filter(v => v.id === 'openai').map(gpt => ({ ...gpt, id: 'trial',
   voice: { ...gpt.voice, by: 'trial' }, images: { ...gpt.images, bytes: 14 << 20 }, routes: [{ provider: 'openai', url: relay.origin + '/v1', key: 'DEEPFALL_TRIAL_API_KEY' }] }))[0] : undefined
-export const vendors: readonly Vendor[] = trial ? [...own, trial] : own
+
+// An address of the user's own that speaks one of OpenAI's two interfaces (custom.ts tries it first). It has its own route and
+// key names, so no other vendor's key can reach it, nor its key them. The keychain holds dialect, address, model and key as
+// one item: another address always comes with another key. Plain http is for this computer and its own network.
+export const dialects = {
+  chat: { api: 'openai-completions', levels: {} },
+  think: { api: 'openai-responses', levels: { low: 'low', medium: 'medium', high: 'high' } },
+  responses: { api: 'openai-responses', levels: {} },
+} as const
+export type Dialect = keyof typeof dialects
+const near = new BlockList()
+for (const [net, bits] of [['127.0.0.0', 8], ['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['169.254.0.0', 16]] as const) near.addSubnet(net, bits)
+for (const [net, bits] of [['::1', 128], ['fc00::', 7], ['fe80::', 10]] as const) near.addSubnet(net, bits, 'ipv6')
+// The base address of what was typed, with the interface it names, if any; 'http' or 'address' for one that is not taken.
+export function baseOf(typed: string): { url: string, only?: 'chat' | 'responses' } | 'http' | 'address' {
+  const text = typed.trim(), bare = !/^[a-z][a-z\d+.-]*:\/\//i.test(text), url = URL.parse(bare ? 'https://' + text : text)
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return 'address'
+  const host = url.hostname.replace(/^\[|\]$/g, ''), family = isIP(host)
+  const local = family ? near.check(host, family === 6 ? 'ipv6' : 'ipv4') : /^(?:.+\.)?localhost$|\.local$/.test(host)
+  if (bare && local) url.protocol = 'http:'
+  if (url.protocol === 'http:' && !local) return 'http'
+  const [, path, end] = /^(.*?)\/*(?:\/(chat\/completions|responses))?\/*$/.exec(url.pathname)!
+  return { url: url.origin + (path || '/v1'), ...end && { only: end === 'responses' ? 'responses' : 'chat' } }
+}
+export const customVendor = (dialect: Dialect, url: string, model: string, provider = 'deepfall-custom'): Vendor => {
+  const { api, levels } = dialects[dialect], name = model.split('/').at(-1) || model, host = new URL(url).host
+  return { id: 'custom', name, short: name.length > 24 ? name.slice(0, 23) + '…' : name, brand: name, company: host, model, search: false,
+    voice: { by: 'deepseek' }, pay: 'API 服务商后台', levels, images: { hold: 8, keep: 3, max: 8, bytes: 8 << 20 },
+    // A smaller window than most have: a long conversation is shortened in time rather than refused.
+    profile: { api, compat: api === 'openai-completions' ? { supportsStore: false } : {}, models: [{ id: model, input: ['text', 'image'], contextWindow: 128_000, ...'low' in levels && { reasoningEfforts: levels } }] },
+    routes: [{ provider, url, key: 'DEEPFALL_CUSTOM_API_KEY' }] }
+}
+const [dialect = '', at = '', named = ''] = (process.env.DEEPFALL_CUSTOM_ROUTE ?? '').split(' '), base = at && baseOf(at)
+export const custom = named && Object.hasOwn(dialects, dialect) && typeof base === 'object' && base.url === at ? customVendor(dialect as Dialect, at, named) : undefined
+export const vendors: readonly Vendor[] = [...own, ...trial ? [trial] : [], ...custom ? [custom] : []]
 // An idle connection ends after a minute (DeepSeek's 12 s are in cordis.patch.yml), and a rate limit's own wait is kept up to a minute.
 const longest = 60_000
 const patience = { streamIdleTimeoutMs: 60_000, retryPolicy: { mode: 'normal' as const, backoff: { maxDelayMs: longest } } }
@@ -83,7 +120,8 @@ export const vendorOf = (m?: { provider: string, model: string }) =>
 // The level a model really runs at: the picked one, or the nearest it has, the lower of two.
 export function level(vendor: Vendor, picked: Thinking) {
   const far = (l: Thinking) => Math.abs(thinkingLevels.indexOf(l) - thinkingLevels.indexOf(picked))
-  return thinkingLevels.filter(l => vendor.levels[l]).reduce((a, b) => far(b) < far(a) ? b : a)
+  const has = thinkingLevels.filter(l => vendor.levels[l])
+  return has.length ? has.reduce((a, b) => far(b) < far(a) ? b : a) : picked
 }
 
 // What a vendor's refusal means, from its own words: DSH's codes take Google's per-minute limit for an empty account and
@@ -193,11 +231,12 @@ const has = async (ctx: Context, { key }: Route) => key ? !!(await ctx.get('cred
 export async function connected(ctx: Context, vendor: Vendor) {
   for (const route of vendor.routes) if (await has(ctx, route)) return route
 }
-// The vendor in use: the picked one while it has a key, else the first in the table that has one. The trial stands apart:
-// nobody is put on it who did not pick it, and whoever did is never moved off it onto a key of their own. Nor is anybody
-// whose pick could not be read ('').
+// The vendor in use: the picked one while it has a key, else the first in the table that has one. The trial and the user's
+// own address stand apart: nobody is put on them who did not pick them, and whoever did is never moved off them onto another
+// key. Nor is anybody whose pick could not be read ('').
+const apart = (picked?: string) => picked === 'trial' || picked === 'custom' || picked === ''
 export async function using(ctx: Context, picked?: string) {
-  for (const vendor of [...vendors.filter(v => v.id === picked), ...picked === 'trial' || picked === '' ? [] : own]) {
+  for (const vendor of [...vendors.filter(v => v.id === picked), ...apart(picked) ? [] : own]) {
     const route = await connected(ctx, vendor)
     if (route) return { vendor, route }
   }
@@ -252,18 +291,22 @@ export function installSettings(ctx: Context) {
   }
 }
 
+// A vendor's profile on DSH's adapter, without its key.
+export const profileOf = ({ images: { max, bytes }, profile }: Vendor, url: string) =>
+  ({ ...patience, baseURL: url, maxRequestImages: max, maxRequestImageBytes: bytes, requestImageBudgetCount: max, ...profile })
+
 export async function prepare(ctx: Context, agent: Agent, signal: AbortSignal, vendor: Vendor, thinking: Thinking) {
   const current = agent.model.current()?.provider
   // DSH's own default may already name this vendor's other route.
   const route = vendor.routes.slice(1).find(r => r.provider === current && r.plugin) ?? await connected(ctx, vendor)
   if (!route) throw Error(tr(unconnected))
-  const { provider, url, key } = route, { model, images: { max, bytes } } = vendor
+  const { provider, url, key } = route, { model } = vendor
   // Another address on the same route, the trial's or the user's own: both go at once, the key with its address.
   const known = registered.get(provider)
   if (!route.plugin && known?.url !== url) {
     const adapter = ctx.get('piAiProviders')
     if (!adapter) throw Error(tr('当前环境没有启用这家的官方模型服务。'))
-    const profile = { ...patience, apiKeyEnv: key, baseURL: url, maxRequestImages: max, maxRequestImageBytes: bytes, requestImageBudgetCount: max }
+    const profile = { ...profileOf(vendor, url), apiKeyEnv: key }
     known?.row.replace(profile)
     registered.set(provider, { url, row: known?.row ?? adapter.register(provider, profile) })
   }

@@ -614,6 +614,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             if action == "permissions" { self?.hidden = false; self?.render() }
             self?.emit(action, text: text)
         }
+        setup.ask = { [weak self] action, text, id in self?.emit(action, text: text, id: id) }
         setup.restarting = { [weak self] in self?.cancelVoice(); self?.render() }
         setup.pickHotkey = { [weak self] i in
             guard let self else { return }
@@ -1615,6 +1616,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                 say(tr("升级好了，现在是 Deepfall {版本}", ["版本": settings.version]), seconds: 5)
             }
             return
+        case "tried": onboarding.setup.tried(data); return
         case "restart": settings.relaunch(); return
         case "permissions":
             onboarding.setup.accessibility = data["accessibility"] as? Bool ?? false
