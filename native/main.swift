@@ -1422,7 +1422,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     // The plugin checks and stores; its receipt, or ten silent seconds, ends the wait.
     func saveMemo(_ items: [String], undo: [String]? = nil, draft: String? = nil) {
-        if items.contains(where: Quick.secretLike) { settings.memoNote = tr("这条像密码或密钥，我不记。"); return }
+        if items.contains(where: { !memo.contains($0) && Quick.secretLike($0) }) { settings.memoNote = tr("这条像密码或密钥，我不记。"); return }
         if settings.stalePlugin != nil { settings.memoNote = tr("后台插件还没升级好，升级后再存。"); return say(settings.memoNote) }
         let wait = UUID().uuidString
         (memoSaving, memoUndo, settings.memoNote) = ((wait, draft), undo, tr("正在保存…"))

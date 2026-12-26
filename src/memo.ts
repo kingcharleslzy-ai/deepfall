@@ -20,11 +20,11 @@ const secrets = [/\b(?:sk|pk|rk|ghp|gho|ghs|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{1
 export const secretLike = (s: string) => secrets.some(r => r.test(s))
 
 export type MemoCheck = { ok: true, items: string[], chars: number } | { ok: false, reason: string }
-// kept: read back from the store, where a rule for new notes never locks the notebook.
-export function checkMemo(raw: readonly unknown[], kept = false): MemoCheck {
+// kept: notes already in the notebook, which a rule for new ones never locks.
+export function checkMemo(raw: readonly unknown[], kept: readonly string[] = []): MemoCheck {
   const items = [...new Set(raw.filter((x): x is string => typeof x === 'string').map(tidy).filter(Boolean))]
   const total = items.reduce((n, i) => n + width(i), 0)
-  const reason = items.length > memoLimits.count ? tr('最多记 {条} 条。', { 条: memoLimits.count }) : !kept && items.some(secretLike) ? tr('这条像密码或密钥，我不记。')
+  const reason = items.length > memoLimits.count ? tr('最多记 {条} 条。', { 条: memoLimits.count }) : items.some(i => !kept.includes(i) && secretLike(i)) ? tr('这条像密码或密钥，我不记。')
     : items.some(i => width(i) > memoLimits.each) ? tr('每条最多 {字} 个字。', { 字: said(memoLimits.each) }) : total > memoLimits.total ? tr('一共最多 {字} 个字，现在 {现} 个。', { 字: said(memoLimits.total), 现: said(total) })
     : Buffer.byteLength(items.join('\n')) > memoLimits.bytes ? tr('表情或特殊符号太多，删掉一些再存。') : ''
   return reason ? { ok: false, reason } : { ok: true, items, chars: said(total) }
@@ -38,7 +38,7 @@ export function installMemo(ctx: Context, changed: (items: string[]) => void) {
     if (!storage) { broken = true; return }
     domain = await storage.open(defineDomain({ name: 'deepfall_memo', version: 1, tables: {}, global: {
       schema: z.object({ items: z.array(z.string()) }) as unknown as ZodType<{ items: string[] }>, initial: { items: [] } } })) as unknown as typeof domain
-    const read = checkMemo(domain!.global.get().items, true)
+    const stored = domain!.global.get().items, read = checkMemo(stored, stored.map(tidy))
     if (read.ok) items = read.items; else broken = true
     changed(items)
   })().catch(e => { broken = true; ctx.logger.warn('Deepfall 小本子读取失败：%s', e) })
@@ -49,7 +49,7 @@ export function installMemo(ctx: Context, changed: (items: string[]) => void) {
     text: () => broken || !items.length ? '' : memoIntro + '\n' + items.join('\n'),
     save: (raw: readonly unknown[]) => queue = queue.catch(() => undefined).then(async (): Promise<MemoCheck> => {
       await loaded
-      const next = checkMemo(raw)
+      const next = checkMemo(raw, items)
       if (!next.ok) return next
       if (!domain || broken) return { ok: false, reason: tr('小本子这会儿存不了，稍后再试。') }
       await domain.global.set({ items: next.items })
