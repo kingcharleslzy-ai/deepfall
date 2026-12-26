@@ -45,6 +45,7 @@ namespace Deepfall
         readonly Ui.TextBox code;
         readonly Ui.Button trade, leave;
         int asking;   // the key check under way: another maker, a deletion or a newer check ends it unsaved
+        int trading;   // that one while it is an invite code's: any maker picked meanwhile ends it
         // The runtime's preparation (or a failure to start) as the status line has it, with cancel and retry.
         readonly TextBlock prep = Note(""), prepAbout = Small("");
         readonly Ui.CardControl prepCard;
@@ -123,10 +124,10 @@ namespace Deepfall
                 Card(Ui.SymbolRegular.Power24, "登录 Windows 时自动启动", Autostart.Installed ? "开机后 Deepfall 在托盘待命，按快捷键就能叫出小窗" : "便携版不写入开机启动项，要开机自启请用安装版", autostart),
                 Card(Ui.SymbolRegular.LocalLanguage24, "语言 / Language", null, Track(languages)));
             foreach (var (choice, button) in makers) button.Checked += (_, __) => { if (choice != drawn?.Id) Pick(Maker.Of(choice)!); };
-            if (Maker.Relay.Length > 0) foreach (var (_, button) in makers)
+            foreach (var (_, button) in makers)
             {
-                (button.MinWidth, button.Padding) = (56, new Thickness(10, 5, 10, 5));   // five in the room of four
-                button.Click += (_, __) => { if (panel.Vendor == null && drawn!.Stored) Pick(drawn); };   // nobody in use: the one shown can be taken too
+                button.Click += (_, __) => Pick(drawn!);   // the one shown may not be the one in use
+                if (Maker.Relay.Length > 0) (button.MinWidth, button.Padding) = (56, new Thickness(10, 5, 10, 5));   // five in the room of four
             }
             foreach (var (choice, button) in sources) button.Checked += (_, __) => { if (choice != drawn?.Env) Pick(Maker.All.First(m => m.Env == choice)); };
             // A key half typed keeps its maker on screen whatever the host says meanwhile.
@@ -309,7 +310,8 @@ namespace Deepfall
         void Pick(Maker m)
         {
             picked = m;
-            if (m.Id != panel.Vendor && Ready(m)) panel.Use(m.Id);
+            if (trading == asking && asking > 0) { asking++; Say($""); }
+            if (!panel.Uses(m.Id) && Ready(m)) panel.Use(m.Id);
             if (m.Id == panel.Vendor && m.Stored) picked = null;   // the page follows the host again
             Model();
         }
@@ -332,8 +334,10 @@ namespace Deepfall
             var value = box.Text.Trim();
             if (value.Length == 0) { Say($"先填邀请码。"); return; }
             Say($"正在核对邀请码…");
+            trading = mine;
             var (pass, said) = await Trial.Redeem(value);
             if (mine != asking) return;
+            trading = 0;
             if (pass != null)
             {
                 Native.SaveSecret(Maker.Trial.Target, pass);

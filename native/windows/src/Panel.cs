@@ -79,12 +79,18 @@ namespace Deepfall
         public JObject? Trial => Vendor == "trial" ? State["trial"] as JObject : null;
         // The trial is being left: said once the host is back.
         bool leaving;
+        // The last choice sent. A state from before the host got to it does not undo it: going back is a choice of its own.
+        string? sent;
+        public bool Uses(string id) => id == Vendor && (sent ?? id) == id;
+        // Nothing new goes to a host that has yet to hear whom to use, or that is letting go of the trial.
+        bool Settled => hostUp && wanted == null && !leaving;
         public void Use(string id)
         {
             CancelVoice();   // what was said to one maker never goes to another
             Render();
             wanted = hostUp ? null : id;
             if (!hostUp) return;
+            sent = id;
             host.Send(new { action = "model", text = id });
             // Shown at once; the host's own state follows, with this model's levels, or the old one when it could not switch.
             if (!OneMaker && State.Count > 0) { State["vendor"] = id; State.Remove("levels"); }
@@ -250,7 +256,7 @@ namespace Deepfall
         {
             text = text.Trim();
             if (text.Length == 0) return;
-            if (!hostUp) { Say($"后台还没准备好，稍等一下再发。", true); return; }
+            if (!Settled) { Say($"后台还没准备好，稍等一下再发。", true); return; }
             if (!spoken) { input.Clear(); browsing = -1; }
             prefs.History.Remove(text);
             prefs.History.Add(text);
@@ -274,7 +280,7 @@ namespace Deepfall
         {
             if (Spent) { input.Focus(); Say(Deepfall.Trial.Tomorrow); return; }
             if (Deaf) { input.Focus(); Say(NoSpeech); return; }
-            if (!speech) { Say($"语音还没准备好，等会儿再点麦克风。"); return; }
+            if (!speech || !Settled) { Say($"语音还没准备好，等会儿再点麦克风。"); return; }
             if (!Voice.HasMicrophone()) { input.Focus(); Say($"没找到麦克风，直接打字跟我说吧。"); return; }
             var v = new Voice(SynchronizationContext.Current!);
             v.Gate.Utterance += audio =>
@@ -574,6 +580,7 @@ namespace Deepfall
         // away starts again without it, on a maker with a key.
         public void Leave()
         {
+            CancelVoice();
             (leaving, wanted) = (true, hostUp ? null : Maker.All.FirstOrDefault(m => m.Stored)?.Id);
             if (hostUp) host.Send(new { action = "leave" }); else RestartHost();
         }
@@ -585,7 +592,7 @@ namespace Deepfall
             settings?.Say(notice!);
         }
         // Without a host: nothing it said still holds, and speech it was to recognise is dropped.
-        void Down() { CancelVoice(); State = new JObject(); speech = hostUp = false; phase = "off"; settings?.Refresh(); }
+        void Down() { CancelVoice(); State = new JObject(); sent = null; speech = hostUp = false; phase = "off"; settings?.Refresh(); }
         public void CancelPrepare() => host.Cancel();
         public void Quit()
         {
