@@ -45,6 +45,7 @@ namespace Deepfall
         readonly Ui.TextBox code;
         readonly Ui.Button trade, leave;
         int asking;   // the key check under way: another maker, a deletion or a newer check ends it unsaved
+        bool picking;   // a click that has just been taken as another maker's
         int trading;   // that one while it is an invite code's: any maker picked meanwhile ends it
         // The runtime's preparation (or a failure to start) as the status line has it, with cancel and retry.
         readonly TextBlock prep = Note(""), prepAbout = Small("");
@@ -123,10 +124,11 @@ namespace Deepfall
                 Card(Ui.SymbolRegular.Keyboard24, "唤醒快捷键", "点一下右边的框，再按新组合，要带 Ctrl 或 Alt", hotkey),
                 Card(Ui.SymbolRegular.Power24, "登录 Windows 时自动启动", Autostart.Installed ? "开机后 Deepfall 在托盘待命，按快捷键就能叫出小窗" : "便携版不写入开机启动项，要开机自启请用安装版", autostart),
                 Card(Ui.SymbolRegular.LocalLanguage24, "语言 / Language", null, Track(languages)));
-            foreach (var (choice, button) in makers) button.Checked += (_, __) => { if (choice != drawn?.Id) Pick(Maker.Of(choice)!); };
+            foreach (var (choice, button) in makers) button.Checked += (_, __) => { if (choice != drawn?.Id || Unread) { Pick(Maker.Of(choice)!); picking = true; Dispatcher.BeginInvoke(new Action(() => picking = false)); } };
             foreach (var (_, button) in makers)
             {
-                button.Click += (_, __) => Pick(drawn!);   // the one shown may not be the one in use
+                // Every click is a choice, one on the maker shown too: what the host last said may be from before the last click.
+                button.Click += (_, __) => { if (!picking) Pick(drawn!); };
                 if (Maker.Relay.Length > 0) (button.MinWidth, button.Padding) = (56, new Thickness(10, 5, 10, 5));   // five in the room of four
             }
             foreach (var (choice, button) in sources) button.Checked += (_, __) => { if (choice != drawn?.Env) Pick(Maker.All.First(m => m.Env == choice)); };
@@ -260,7 +262,8 @@ namespace Deepfall
         // The model page and the lines elsewhere that name the maker in use.
         void Model()
         {
-            var m = panel.OneMaker ? Maker.All[0] : picked ?? Maker.Of(panel.Vendor) ?? Maker.All.FirstOrDefault(x => x.Stored && (x != Maker.Trial || panel.State.Count == 0)) ?? Maker.All[0];
+            var m = panel.OneMaker ? Maker.All[0] : picked ?? Maker.Of(panel.Vendor) ?? (panel.Trial != null ? Maker.Trial : Maker.All.FirstOrDefault(x => x.Stored && (x != Maker.Trial || panel.State.Count == 0))) ?? Maker.All[0];
+            var unread = Unread;
             if (m != drawn)
             {
                 // A key typed for one maker never goes to another.
@@ -275,7 +278,8 @@ namespace Deepfall
             }
             // The trial has no key to paste: a code goes there, and what is left of it.
             var trial = m == Maker.Trial;
-            (keyCard.Visibility, trialCard.Visibility) = trial ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
+            var note = panel.Trial?["note"] != null;
+            (keyCard.Visibility, trialCard.Visibility) = (trial || unread ? Visibility.Collapsed : Visibility.Visible, trial ? Visibility.Visible : Visibility.Collapsed);
             trialTitle.Text = Lang.Of(m.Stored ? "试用" : m.About);
             trialStatus.Text = Lang.T(Trial.Status(panel.Trial));
             trialStatus.Visibility = trialStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -287,23 +291,25 @@ namespace Deepfall
                 : "第一次打开要联网下载约 173 MB（运行环境和 DeepSeek 官方后台引擎），装好后长期复用；下载时可以先填 Key");
             makerCard.Visibility = panel.OneMaker ? Visibility.Collapsed : Visibility.Visible;
             sourceTrack.Visibility = m.Id == "kimi" ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var (choice, button) in makers) button.IsChecked = choice == m.Id;
+            foreach (var (choice, button) in makers) button.IsChecked = !unread && choice == m.Id;
             foreach (var (choice, button) in sources) button.IsChecked = choice == m.Env;
             // Kimi's other membership, when only that one has a key.
             var other = m.Stored ? null : Maker.All.FirstOrDefault(x => x.Id == m.Id && x.Stored);
-            inUse.Text = panel.Vendor == m.Id ? Lang.T(other != null ? $"现在用的是{other.Place}那把。填好{m.Place}的 Key 就换过去。" : (FormattableString)$"正在用 {panel.ModelName}") : Lang.Of(trial ? m.Stored ? "试用开好了" : "填好邀请码就能用" : Ready(m) ? "Key 已存好" : "填好 Key 就能用");
+            inUse.Text = unread ? Lang.Of("没读出你上次选的是哪家，点一下要用的那家。") : panel.Vendor == m.Id ? Lang.T(other != null ? $"现在用的是{other.Place}那把。填好{m.Place}的 Key 就换过去。" : (FormattableString)$"正在用 {panel.ModelName}") : Lang.Of(trial ? m.Stored && !note ? "试用开好了" : "填好邀请码就能用" : Ready(m) ? "Key 已存好" : "填好 Key 就能用");
             // The levels are those of the model in use, so they show beside that maker only; an older host names none.
             var has = (panel.State["levels"] as JArray)?.Select(l => (string?)l).ToArray() ?? new string?[0];
             thinkingCard.Visibility = has.Length > 0 && panel.Vendor == m.Id ? Visibility.Visible : Visibility.Collapsed;
             foreach (var (choice, button) in levels) (button.Visibility, button.IsChecked) = (has.Contains(choice) ? Visibility.Visible : Visibility.Collapsed, choice == (string?)panel.State["thinking"]);
             thinkingNote.Text = Lang.Of(has.Contains("off") ? "默认关闭，做简单小事更快；复杂任务调高更容易做完。切换会开启新对话。" : "默认是低，这家的模型关不掉思考。切换会开启新对话。");
             var now = Maker.Of(panel.Vendor);
-            account.Text = now == null ? Lang.Of(trial && m.Stored ? "试用开好了，后台起来就能用。" : Maker.All.Any(x => x.Stored && x != Maker.Trial) ? "Key 已存好，后台起来就能用。" : "还没连上模型。")
-                : now == Maker.Trial ? Lang.T(panel.Trial?["note"] != null ? Trial.Status(panel.Trial) : (FormattableString)$"已连接：{Lang.Of(now.Name)}，{panel.ModelName}") : Lang.T($"已连接：{now.Name}，{(now.Stored ? Lang.Of("专用 API Key（存在 Windows 凭据管理器）") : (string?)panel.State["provider"] ?? Lang.Of("本机登录"))}");
+            account.Text = note ? Lang.T(Trial.Status(panel.Trial)) : now == null ? Lang.Of(unread ? "还没连上模型。" : trial && m.Stored ? "试用开好了，后台起来就能用。" : Maker.All.Any(x => x.Stored && x != Maker.Trial) ? "Key 已存好，后台起来就能用。" : "还没连上模型。")
+                : now == Maker.Trial ? Lang.T($"已连接：{Lang.Of(now.Name)}，{panel.ModelName}") : Lang.T($"已连接：{now.Name}，{(now.Stored ? Lang.Of("专用 API Key（存在 Windows 凭据管理器）") : (string?)panel.State["provider"] ?? Lang.Of("本机登录"))}");
             hears.Text = Lang.T(panel.Hears != null ? $"说话由 {Maker.Of(panel.Hears == "trial" ? "openai" : panel.Hears)?.Name} 识别。" : panel.Deaf ? PanelWindow.NoSpeech : null);
             hears.Visibility = hears.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             tagline.Text = Lang.T(panel.ModelName is string name ? $"用 {name} 操作你眼前的电脑" : (FormattableString)$"操作你眼前的电脑");
         }
+        // The host could not read which was picked: none is shown as picked until one is.
+        bool Unread => picked == null && panel.Vendor == "";
         // Its key is there, or DeepSeek's own sign-in, which only the host knows.
         bool Ready(Maker m) => m.Stored || m == Maker.All[0] && (bool?)panel.Model(m.Id)?["ready"] == true;
         // A maker with a key is used from the click on; one without shows where its key goes.
@@ -311,7 +317,7 @@ namespace Deepfall
         {
             picked = m;
             if (trading == asking && asking > 0) { asking++; Say($""); }
-            if (!panel.Uses(m.Id) && Ready(m)) panel.Use(m.Id);
+            if (Ready(m)) panel.Use(m.Id);
             if (m.Id == panel.Vendor && m.Stored) picked = null;   // the page follows the host again
             Model();
         }

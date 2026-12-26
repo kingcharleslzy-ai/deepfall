@@ -91,6 +91,7 @@ Deepfall 设置=Deepfall Settings
 正在用 {0}=Using {0}
 Key 已存好=Key saved
 填好 Key 就能用=Add a key to use it
+没读出你上次选的是哪家，点一下要用的那家。=Deepfall couldn't read which model you picked last time. Pick it again.
 现在用的是{0}那把。填好{1}的 Key 就换过去。=You're using your {0} key. Add your {1} key to switch.
 国内=China
 海外=international

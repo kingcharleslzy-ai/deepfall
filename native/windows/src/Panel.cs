@@ -67,7 +67,7 @@ namespace Deepfall
         readonly Stopwatch clock = Stopwatch.StartNew();
         public JObject State = new JObject();
         // The model as the host's state has it: the maker in use and the one that recognises speech (null for none). A host from
-        // before the choice names neither and runs on DeepSeek only. A choice made while the host is away waits for its next state.
+        // before the choice names neither and runs on DeepSeek only; "" is one that could not read which was picked. A choice made while the host is away waits for its next state.
         string? wanted { get => prefs.Wanted; set { if (prefs.Wanted == value) return; prefs.Wanted = value; prefs.Save(); } }
         public bool OneMaker => State.Count > 0 && State["models"] == null;
         public string? Vendor => !OneMaker ? (string?)State["vendor"] : State["provider"] != null || Maker.All[0].Stored ? "deepseek" : null;
@@ -76,12 +76,10 @@ namespace Deepfall
         public string? ModelName => Vendor == null ? null : (string?)Model(Vendor)?["name"] ?? Maker.Of(Vendor)?.Name;
         public static readonly FormattableString NoSpeech = $"Kimi 不带语音识别，先打字吧。";
         public bool Deaf => Vendor == "kimi" && Hears == null;
-        public JObject? Trial => Vendor == "trial" ? State["trial"] as JObject : null;
+        // What the relay said of the trial in use; or, with nobody in use, that the one picked needs its code again.
+        public JObject? Trial => Vendor is "trial" or null ? State["trial"] as JObject : null;
         // The trial is being left: said once the host is back.
         bool leaving;
-        // The last choice sent. A state from before the host got to it does not undo it: going back is a choice of its own.
-        string? sent;
-        public bool Uses(string id) => id == Vendor && (sent ?? id) == id;
         // Nothing new goes to a host that has yet to hear whom to use, or that is letting go of the trial.
         bool Settled => hostUp && wanted == null && !leaving;
         public void Use(string id)
@@ -90,7 +88,6 @@ namespace Deepfall
             Render();
             wanted = hostUp ? null : id;
             if (!hostUp) return;
-            sent = id;
             host.Send(new { action = "model", text = id });
             // Shown at once; the host's own state follows, with this model's levels, or the old one when it could not switch.
             if (!OneMaker && State.Count > 0) { State["vendor"] = id; State.Remove("levels"); }
@@ -588,11 +585,11 @@ namespace Deepfall
         async System.Threading.Tasks.Task SayLeft()
         {
             await System.Threading.Tasks.Task.Delay(2000);
-            Say(Vendor == null ? $"已退出试用。选一家填好 Key，就能接着用。" : (FormattableString)$"已退出试用，现在用的是 {ModelName}。");
+            Say(ModelName == null ? $"已退出试用。选一家填好 Key，就能接着用。" : (FormattableString)$"已退出试用，现在用的是 {ModelName}。");
             settings?.Say(notice!);
         }
         // Without a host: nothing it said still holds, and speech it was to recognise is dropped.
-        void Down() { CancelVoice(); State = new JObject(); sent = null; speech = hostUp = false; phase = "off"; settings?.Refresh(); }
+        void Down() { CancelVoice(); State = new JObject(); speech = hostUp = false; phase = "off"; settings?.Refresh(); }
         public void CancelPrepare() => host.Cancel();
         public void Quit()
         {
