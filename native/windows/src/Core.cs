@@ -264,6 +264,7 @@ namespace Deepfall
             new Maker("kimi", "Kimi", "Kimi", ".kimi", "DEEPFALL_KIMI_API_KEY", "https://api.kimi.com/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.com/code/console")),
             new Maker("kimi", "Kimi", "Kimi", ".kimi-intl", "DEEPFALL_KIMI_INTL_API_KEY", "https://api.kimi.ai/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.ai/code/console")),
         };
+        public string Place => Target.EndsWith("-intl") ? "海外" : "国内";   // which of Kimi's two
         public bool Stored => !string.IsNullOrEmpty(Native.ReadSecret(Target));
         // A maker by its id: of Kimi's two, the one with a key, else the first.
         public static Maker? Of(string? id) => All.FirstOrDefault(m => m.Id == id && m.Stored) ?? All.FirstOrDefault(m => m.Id == id);
@@ -282,7 +283,8 @@ namespace Deepfall
                 return Company + " 说你现在的网络所在地区用不了，换个网络再试。";
             return status == 403 || held ? "被 " + Company + " 拒绝了，去它的平台看看这把 Key 的权限。" : Company + " 暂时没回应（" + status + "），过一会儿再试。";
         }
-        // Before a child starts: none of these variables left over from the user's own environment.
-        public static void DropKeys(System.Collections.Specialized.StringDictionary env) { foreach (var m in All) env.Remove(m.Env); }
+        // Before a child starts: none of these variables left over from the user's own environment, nor DSH's other address for
+        // DeepSeek, which would get the DeepSeek key and the recordings.
+        public static void DropKeys(System.Collections.Specialized.StringDictionary env) { foreach (var m in All) env.Remove(m.Env); env.Remove("DEEPSEEK_BASE_URL"); }
     }
 }

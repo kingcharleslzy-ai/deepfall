@@ -31,12 +31,14 @@ namespace Deepfall
         readonly Ui.PasswordBox key = new Ui.PasswordBox { Margin = new Thickness(0, 12, 0, 12) };
         // The maker shown: the one picked here, else the one in use. Its words, links and key box are drawn when it changes.
         readonly (string choice, RadioButton button)[] makers = Segments("maker", Maker.All.GroupBy(m => m.Id).Select(g => (g.Key, g.First().Name)).ToArray()),
-            sources = Segments("source", ("DEEPFALL_KIMI_API_KEY", "国内（kimi.com）"), ("DEEPFALL_KIMI_INTL_API_KEY", "海外（kimi.ai）"));
-        readonly TextBlock inUse = Small(""), makerAbout = Small(""), hears = Note(""), tagline = new TextBlock { Opacity = 0.7, Margin = new Thickness(14, 0, 0, 0) };
+            sources = Segments("source", ("DEEPFALL_KIMI_API_KEY", "国内（kimi.com）"), ("DEEPFALL_KIMI_INTL_API_KEY", "海外（kimi.ai）")),
+            levels = Segments("thinking", ("off", "关闭"), ("low", "低"), ("medium", "中"), ("high", "高"));
+        readonly TextBlock inUse = Small(""), thinkingNote = Small(""), makerAbout = Small(""), hears = Note(""), tagline = new TextBlock { Opacity = 0.7, Margin = new Thickness(14, 0, 0, 0) };
         readonly StackPanel links = Row();
         readonly Border sourceTrack;
-        readonly Ui.CardControl makerCard;
+        readonly Ui.CardControl makerCard, thinkingCard;
         Maker? picked, drawn;
+        int asking;   // the key check under way: another maker, a deletion or a newer check ends it unsaved
         // The runtime's preparation (or a failure to start) as the status line has it, with cancel and retry.
         readonly TextBlock prep = Note("");
         readonly Ui.CardControl prepCard;
@@ -114,6 +116,9 @@ namespace Deepfall
             key.PasswordChanged += (_, __) => { if (key.Password.Length > 0) picked = drawn; };
             makerCard = Card(Ui.SymbolRegular.BrainCircuit24, "用哪家的模型", null, Track(makers));
             ((StackPanel)makerCard.Header!).Children.Add(inUse);
+            foreach (var (choice, button) in levels) button.Checked += (_, __) => { if (choice != (string?)panel.State["thinking"]) panel.Think(choice); };
+            thinkingCard = Card(Ui.SymbolRegular.Lightbulb24, "思考等级", null, Track(levels));
+            ((StackPanel)thinkingCard.Header!).Children.Add(thinkingNote);
             sourceTrack = Track(sources);
             (sourceTrack.HorizontalAlignment, sourceTrack.Margin) = (HorizontalAlignment.Left, new Thickness(0, 12, 0, 0));
             var keyCard = new Ui.Card { Margin = new Thickness(0, 0, 0, 4), Content = Stack(
@@ -122,7 +127,7 @@ namespace Deepfall
             prepCard = Card(Ui.SymbolRegular.ArrowDownload24, "运行环境与后台", "第一次打开要联网下载约 173 MB（运行环境和 DeepSeek 官方后台引擎），装好后长期复用；下载时可以先填 Key",
                 Row(Act("取消", panel.CancelPrepare), Act("重试", panel.RestartHost)));
             ((StackPanel)prepCard.Header!).Children.Add(prep);
-            Page("account", "模型", Ui.SymbolRegular.BrainCircuit24, welcome, prepCard, makerCard, keyCard, Card(Ui.SymbolRegular.PlugConnected24, "连接状态", null, account), guide);
+            Page("account", "模型", Ui.SymbolRegular.BrainCircuit24, welcome, prepCard, makerCard, thinkingCard, keyCard, Card(Ui.SymbolRegular.PlugConnected24, "连接状态", null, account), guide);
             var find = Act("查找", Find, true);
             find.Height = 36;
             find.Margin = new Thickness(8, 0, 0, 0);
@@ -153,7 +158,7 @@ namespace Deepfall
                 Card(Ui.SymbolRegular.Folder24, "数据文件夹", "设置、禁止名单和小本子都在这里", Act("打开", () => Open(Paths.Data))),
                 Card(Ui.SymbolRegular.Delete24, "卸载", "卸载只删程序，你的设置、禁止名单、小本子和导入的皮肤留在数据文件夹里，运行环境（约 600 MB，便携版也共用）留在它旁边的 Runtime 文件夹里；要彻底清除，卸载后删掉这两个文件夹", Act("卸载…", () => Open("ms-settings:appsfeatures"))));
 
-            nav.SelectionChanged += (_, __) => { if (nav.SelectedItem is ListBoxItem { Tag: UIElement p }) { page.Content = p; Say(""); } };
+            nav.SelectionChanged += (_, __) => { if (nav.SelectedItem is ListBoxItem { Tag: UIElement p }) { page.Content = p; key.Password = ""; Say(""); } };
             var side = new DockPanel();
             var brand = Row(Look.Whale(18), new TextBlock { Text = "Deepfall", FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             brand.Margin = new Thickness(26, 6, 0, 14);
@@ -226,7 +231,9 @@ namespace Deepfall
             {
                 // A key typed for one maker never goes to another.
                 drawn = m;
+                asking++;
                 key.Password = "";
+                Say("");
                 key.PlaceholderText = "粘贴 " + m.Name + " 的 Key（Ctrl+V）";
                 makerAbout.Text = m.About;
                 links.Children.Clear();
@@ -236,7 +243,14 @@ namespace Deepfall
             sourceTrack.Visibility = m.Id == "kimi" ? Visibility.Visible : Visibility.Collapsed;
             foreach (var (choice, button) in makers) button.IsChecked = choice == m.Id;
             foreach (var (choice, button) in sources) button.IsChecked = choice == m.Env;
-            inUse.Text = panel.Vendor == m.Id ? "正在用 " + panel.ModelName : Ready(m.Id) ? "Key 已存好" : "填好 Key 就能用";
+            // Kimi's other membership, when only that one has a key.
+            var other = m.Stored ? null : Maker.All.FirstOrDefault(x => x.Id == m.Id && x.Stored);
+            inUse.Text = panel.Vendor == m.Id ? other != null ? "现在用的是" + other.Place + "那把。填好" + m.Place + "的 Key 就换过去。" : "正在用 " + panel.ModelName : Ready(m) ? "Key 已存好" : "填好 Key 就能用";
+            // The levels are those of the model in use, so they show beside that maker only; an older host names none.
+            var has = (panel.State["levels"] as JArray)?.Select(l => (string?)l).ToArray() ?? new string?[0];
+            thinkingCard.Visibility = has.Length > 0 && panel.Vendor == m.Id ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var (choice, button) in levels) (button.Visibility, button.IsChecked) = (has.Contains(choice) ? Visibility.Visible : Visibility.Collapsed, choice == (string?)panel.State["thinking"]);
+            thinkingNote.Text = (has.Contains("off") ? "默认关闭，做简单小事更快；复杂任务调高更容易做完。" : "默认是低，这家的模型关不掉思考。") + "切换会开启新对话。";
             var now = Maker.Of(panel.Vendor);
             account.Text = now == null ? Maker.All.Any(x => x.Stored) ? "Key 已存好，后台起来就能用。" : "还没连上模型。"
                 : "已连接：" + now.Name + "，" + (now.Stored ? "专用 API Key（存在 Windows 凭据管理器）" : (string?)panel.State["provider"] ?? "本机登录");
@@ -245,22 +259,23 @@ namespace Deepfall
             tagline.Text = (panel.ModelName is string name ? "用 " + name + " " : "") + "操作你眼前的电脑";
         }
         // Its key is there, or DeepSeek's own sign-in, which only the host knows.
-        bool Ready(string id) => Maker.Of(id)!.Stored || (bool?)panel.Model(id)?["ready"] == true;
+        bool Ready(Maker m) => m.Stored || m == Maker.All[0] && (bool?)panel.Model(m.Id)?["ready"] == true;
         // A maker with a key is used from the click on; one without shows where its key goes.
         void Pick(Maker m)
         {
             picked = m;
-            Say("");
-            if (m.Id != panel.Vendor && Ready(m.Id)) panel.Use(m.Id);
+            if (m.Id != panel.Vendor && Ready(m)) panel.Use(m.Id);
+            if (m.Id == panel.Vendor && m.Stored) picked = null;   // the page follows the host again
             Model();
         }
         void DropKey()
         {
             picked = drawn;
-            foreach (var m in Maker.All) if (m.Id == drawn!.Id) Native.DeleteSecret(m.Target);
+            asking++;
+            if (!drawn!.Stored) { Say("这里还没存 Key。"); return; }
+            Native.DeleteSecret(drawn.Target);
             Say("密钥已删除。");
             panel.RestartHost();
-            Model();
         }
 
         // Opened from the panel: below it when they would overlap, so the title bar stays in reach, and never off the screen.
@@ -374,6 +389,7 @@ namespace Deepfall
         async Task SaveKey()
         {
             var m = drawn!;
+            var mine = ++asking;
             var value = key.Password.Trim();
             if (value.Length == 0) { Say("先填 API Key。"); return; }
             if (value.Any(c => c <= ' ' || c > '~')) { Say(m.Unknown); return; }   // no key has these, and a request header cannot carry them
@@ -384,15 +400,15 @@ namespace Deepfall
             int code;
             string body;
             try { using var answer = await http.GetAsync(m.Check); code = (int)answer.StatusCode; body = await answer.Content.ReadAsStringAsync(); }
-            catch { Say("连不上 " + m.Company + "，检查一下网络再试。"); return; }
+            catch { if (mine == asking) Say("连不上 " + m.Company + "，检查一下网络再试。"); return; }
+            if (mine != asking) return;
             if (m.Refusal(code, body) is string why) { Say(why); return; }
             Native.SaveSecret(m.Target, value);
             foreach (var other in Maker.All) if (other.Id == m.Id && other != m) Native.DeleteSecret(other.Target);
-            if (drawn == m) key.Password = "";
+            key.Password = "";
             Say("验证通过，已保存，后台正在用新密钥重启。");
             welcome.Visibility = Visibility.Collapsed;
             panel.RestartHost(m.Id);
-            Refresh();
         }
 
         void Say(string text) { note.Message = text; note.IsOpen = text.Length > 0; }
