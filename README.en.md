@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20.dmg%20%C2%B7%20about%2012.4%20MB-0A84FF?style=for-the-badge&logo=apple&logoColor=white" height="48" alt="Download for Mac (.dmg, about 12.4 MB)"></a>
+  <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20.dmg%20%C2%B7%20about%2012.5%20MB-0A84FF?style=for-the-badge&logo=apple&logoColor=white" height="48" alt="Download for Mac (.dmg, about 12.5 MB)"></a>
   <a href="https://github.com/kingcharleslzy-ai/deepfall/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20.exe%20%C2%B7%20about%2022%20MB-0078D4?style=for-the-badge" height="48" alt="Download for Windows (.exe, about 22 MB)"></a>
   <br>
   <sub>Both buttons open the same release page: on a Mac pick <code>Deepfall-&lt;version&gt;.dmg</code>, on Windows pick <code>Deepfall-Setup-win-x64.exe</code> (a portable build of about 14 MB is there too)</sub>
@@ -59,7 +59,7 @@ Changed your mind midway? Say “Make it Monterey and keep that photo.” Deepfa
   <img src="assets/09-hero-workspace.png" width="100%" alt="Deepfall at work: the panel at the top of the screen shows 执行中 (working) with a red stop button while a browser below searches the web by itself">
 </p>
 
-**Latest: 0.22.0.** Bluebell and the bar each come in three sizes: pick one under Settings › Experience and it changes at once and is remembered. With the optional “Edit Office files in place”, Deepfall now reads, merges and creates PDFs with nothing more to download, and Chinese fonts are embedded in the file. On the Mac, files can be dragged into another app, pop-up menus take the keyboard, a value filled in is really saved, and quitting or upgrading right after opening no longer hangs in the background. A file that cannot be read is given up after 15 seconds, so the task goes on another way. On the Mac the thinking level is now Low by default, so complex tasks are more likely to be finished; pick Off in Settings for more speed. [Full changelog →](CHANGELOG.en.md)
+**Latest: 0.23.0.** You can pick the model now: DeepSeek, GPT, Gemini or Kimi, with your own key. Pick DeepSeek to spend less or GPT to go faster; we have not yet run a whole task on Kimi with a real key. Deepfall speaks English too, and a new install follows your system language. With an invite code, you can try GPT 6.2 Sol without a key, except where OpenAI isn't available. Deepfall also says which company refused and what to do when a key is wrong, an allowance is used up or the network is down. Windows can set the thinking level too, and on the Mac an empty input box no longer holds back an update. [Full changelog →](CHANGELOG.en.md)
 
 <p align="center">
   <img src="assets/v019-bluebell-light.png" width="48%" alt="Light theme: Bluebell, a small blue-haired pet in a maid dress with a fish tail, sits on the desktop; above her a frosted white input bar reads 想让我帮你做什么？ (What can I do for you?), with send and microphone buttons">
@@ -105,7 +105,7 @@ You need no administrator rights, and nothing else has to be installed first. Ev
 
 | Your computer | Download | Size |
 | --- | --- | --- |
-| Mac (macOS 15.4+, Apple Silicon or Intel) | `Deepfall-<version>.dmg`, see [Option 1](#option-1-recommended-no-terminal-download-the-dmg) | about 12.4 MB |
+| Mac (macOS 15.4+, Apple Silicon or Intel) | `Deepfall-<version>.dmg`, see [Option 1](#option-1-recommended-no-terminal-download-the-dmg) | about 12.5 MB |
 | Mac, if you prefer Terminal | one command, see [Option 2](#option-2-command-line) | — |
 | Windows 10/11 (x64) | `Deepfall-Setup-win-x64.exe`, see [Windows](#windows) | about 22 MB |
 | Windows, without installing | portable `DeepfallApp-win-Portable.zip` | about 14 MB |
@@ -150,7 +150,7 @@ How it differs from the Mac: there is no office document conversion engine (“E
 
 ### Got an invite code?
 
-Official packages take an invite code, so you can try GPT without a key of your own. Enter it when you first open Deepfall, or later under Settings › Model. The trial comes with a set amount of credit and a daily time limit. During the trial, your screenshots, instructions and voice recordings go through Deepfall's relay on the way to OpenAI. The relay counts usage and doesn't keep any of it. Builds you compile yourself don't have this.
+Official packages take an invite code, so you can try GPT 6.2 Sol without a key of your own. Enter it when you first open Deepfall, or later under Settings › Model. The trial comes with a set amount of credit and a daily time limit. During the trial, your screenshots, instructions and voice recordings go through Deepfall's relay on the way to OpenAI. The relay counts usage and doesn't keep any of it. Builds you compile yourself don't have this.
 
 ### Connect DeepSeek
 
@@ -175,6 +175,13 @@ Choose a company under Settings › Model, paste its key and click **Check and s
 
 Screenshots and instructions go only to the company you picked, and an error never moves you to another one. Usage is billed to your own account. Web search is only there with DeepSeek; the other three open web pages directly.
 
+What each company may do with your screenshots and instructions is up to its own terms:
+
+- **OpenAI** does [not train on API data](https://developers.openai.com/api/docs/guides/your-data) unless you opt in.
+- **Google** does not use them to improve its products when the key has billing turned on. With a free-tier key [it does, and people may review them](https://ai.google.dev/gemini-api/terms). In the European Economic Area, Switzerland and the UK, Google requires apps like this one to use keys with billing turned on.
+- **Kimi**'s membership terms let it use them to train and improve its models, for both [mainland China](https://www.kimi.com/user/agreement/modelUse) and [international](https://www.kimi.ai/user/agreement/modelUse) accounts.
+- **DeepSeek**'s [privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) lets it use them to train and improve its models. The [Chinese version](https://cdn.deepseek.com/policies/zh-CN/deepseek-privacy-policy.html) adds that identifying details are removed first.
+
 ### Permissions
 
 Setup takes you to System Settings to grant **DSH Computer Use** Accessibility and Screen Recording, and each turns green once allowed. DSH Computer Use is DeepSeek's official helper, which reads the screen and clicks for Deepfall. **Deepfall** asks for the microphone separately; typing works without it. You can check them any time under Settings › Permissions.
@@ -188,7 +195,7 @@ On 0.16.x or earlier, upgrade by hand this once. Download the new `.dmg` from th
 <details>
 <summary><strong>Manual install, building from source and other paths</strong></summary>
 
-- **Manual download**　From the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest), download `install.sh`, `SHA256SUMS` and `dsh-flash-control-<version>.tgz` into one directory and run `sh install.sh --tgz dsh-flash-control-<version>.tgz` (put the version you downloaded in place of `<version>`, for example `0.22.0`). The script checks the package against `SHA256SUMS` first.
+- **Manual download**　From the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest), download `install.sh`, `SHA256SUMS` and `dsh-flash-control-<version>.tgz` into one directory and run `sh install.sh --tgz dsh-flash-control-<version>.tgz` (put the version you downloaded in place of `<version>`, for example `0.23.0`). The script checks the package against `SHA256SUMS` first.
 - **A specific version**　`DEEPFALL_VERSION=x.y.z sh install.sh` installs one release. Without it, the latest release is installed.
 - **Build from source**　You need an Xcode toolchain with a macOS 15.4 or newer SDK. In the source directory run `npm ci && npm run build && npm pack`, which writes `dsh-flash-control-<version>.tgz`, then `sh packaging/install.sh --tgz dsh-flash-control-<version>.tgz`. To build your own `.dmg`, run `sh packaging/build-dmg.sh`.
 - **English messages**　Put `DEEPFALL_LANG=en` in front of `sh` in any of these commands.

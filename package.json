@@ -1,6 +1,6 @@
 {
   "name": "dsh-flash-control",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "description": "Deepfall · Mac 顶部悬浮窗，使用 DeepSeek Flash 操作电脑、随时改口和接管",
   "type": "module",
   "private": true,

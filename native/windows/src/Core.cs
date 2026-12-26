@@ -300,7 +300,7 @@ namespace Deepfall
             new Maker("openai", "GPT", "OpenAI", ".openai", "DEEPFALL_OPENAI_API_KEY", "https://api.openai.com/v1/models", Bearer,
                 "用你自己的 OpenAI Key，用多少付多少。ChatGPT 会员不带 Key，要在平台上另建一把。", ("去 OpenAI 平台拿 Key", "https://platform.openai.com/api-keys")),
             new Maker("gemini", "Gemini", "Google", ".gemini", "DEEPFALL_GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/models", "x-goog-api-key",
-                "用你自己的 Google Key，用多少付多少。Google AI 会员每月送额度，先领再建 Key。",
+                "用你自己的 Google Key，用多少付多少。Google AI 会员每月送额度，先领再建 Key。免费额度的 Key，Google 可能会看你发去的截图，也会拿去改进产品。",
                 ("领每月送的额度", "https://aistudio.google.com/prompts/new_chat?dialog=gdp-claim-credits"), ("去建一把 Key", "https://aistudio.google.com/apikey")),
             new Maker("kimi", "Kimi", "Kimi", ".kimi", "DEEPFALL_KIMI_API_KEY", "https://api.kimi.com/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.com/code/console")),
             new Maker("kimi", "Kimi", "Kimi", ".kimi-intl", "DEEPFALL_KIMI_INTL_API_KEY", "https://api.kimi.ai/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.ai/code/console")),

@@ -31,7 +31,7 @@ final class Setup: ObservableObject {
                about: tr("用你自己的 OpenAI Key，用多少付多少。ChatGPT 会员不带 Key，要在平台上另建一把。"),
                links: [(tr("去 OpenAI 平台拿 Key"), "https://platform.openai.com/api-keys")]),
         Vendor(id: "gemini", name: "Gemini", company: "Google", list: "https://generativelanguage.googleapis.com/v1beta/models",
-               about: tr("用你自己的 Google Key，用多少付多少。Google AI 会员每月送额度，先领再建 Key。"),
+               about: tr("用你自己的 Google Key，用多少付多少。Google AI 会员每月送额度，先领再建 Key。免费额度的 Key，Google 可能会看你发去的截图，也会拿去改进产品。"),
                links: [(tr("领每月送的额度"), "https://aistudio.google.com/prompts/new_chat?dialog=gdp-claim-credits"), (tr("去建一把 Key"), "https://aistudio.google.com/apikey")],
                header: "x-goog-api-key"),
         Vendor(id: "kimi", name: "Kimi", company: "Kimi", list: "https://api.kimi.com/coding/v1/models",
