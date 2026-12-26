@@ -294,13 +294,14 @@ final class Setup: ObservableObject {
     // is then kept as a key is, picked, and `then` says so.
     func verify(_ text: String, _ v: Vendor, then: @escaping () -> Void = {}) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines), trial = v.id == "trial", like = "^[A-Za-z0-9_.-]{16,200}$"
+        // Whatever was sent before no longer counts, also when this one goes no further.
+        let turn = asking[v.id, default: 0] + 1
+        asking[v.id] = turn
         guard trial ? 1...64 ~= value.count : value.range(of: like, options: .regularExpression) != nil else {
             if trial { checks[v.id] = .rejected(Setup.refusal(v, 403, Data(#"{"error":{"code":"trial_code"}}"#.utf8))!); return }
             checks[v.id] = .rejected(tr("这不像 {公司} 的 Key，请完整复制后再粘贴。", ["公司": v.company])); return
         }
         checks[v.id] = .checking
-        let turn = asking[v.id, default: 0] + 1
-        asking[v.id] = turn
         var request = URLRequest(url: URL(string: v.list)!, timeoutInterval: 12)
         if trial {
             request.httpMethod = "POST"

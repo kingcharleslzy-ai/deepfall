@@ -31,7 +31,7 @@
 - **You see every step.** The panel shows what it is doing right now, with the step number and the time. Click the small arrow to watch the code it writes.
 - **You can stop it or change your mind at any time.** Say one more sentence and it carries on with the change. Say “stop” or click **Stop** and it stops. You can keep using other apps while it works, and it lets go the moment you click or type in the one it is using.
 - **Your choice of model.** DeepSeek Flash is the default and the one Deepfall is tuned for. [GPT, Gemini and Kimi](#switch-to-gpt-gemini-or-kimi) work too. Bring your own key, or [try it with an invite code](#got-an-invite-code).
-- **Careful with your data.** Screenshots and instructions go only to the company whose model you picked; with an invite code they pass through Deepfall's relay first. Your key stays in the Mac keychain or Windows Credential Manager. Apps on your block list are off limits.
+- **Careful with your data.** Screenshots and instructions go only to the company whose model you picked, voice recordings to the one that recognizes them; with an invite code they pass through Deepfall's relay first. Your key stays in the Mac keychain or Windows Credential Manager. Apps on your block list are off limits.
 - **Mac and Windows, English and Chinese.** Double-click to install, with no terminal and no administrator rights. In English, Deepfall answers in the language you speak to it.
 - **Bluebell the desktop pet, or a minimal bar.** Bluebell is an original character who lives on your desktop. She changes pose with each step, sends flowers flying when you rub her head, plays peekaboo at the screen edge and falls asleep after 3 quiet minutes. Prefer something quieter? Right-click her and switch to the minimal bar.
 
@@ -173,7 +173,7 @@ Choose a company under Settings › Model, paste its key and click **Check and s
 | Gemini | [Google AI Studio](https://aistudio.google.com/apikey) | Gemini |
 | Kimi | The Kimi membership page. Keys from [mainland China](https://www.kimi.com/code/console) and [international](https://www.kimi.ai/code/console) accounts are not interchangeable | DeepSeek; without DeepSeek connected, you type |
 
-Screenshots and instructions go only to the company you picked, and an error never moves you to another one. Usage is billed to your own account. Web search is only there with DeepSeek; the other three open web pages directly.
+Screenshots and instructions go only to the company you picked, voice recordings to the one that recognizes them, and an error never moves you to another one. Usage is billed to your own account. Web search is only there with DeepSeek; the other three open web pages directly.
 
 What each company may do with your screenshots and instructions is up to its own terms:
 

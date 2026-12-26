@@ -169,7 +169,7 @@ Deepfall 本身免费开源，调用模型可能产生费用。不要把密钥�
 | Gemini | [Google AI Studio](https://aistudio.google.com/apikey) | Gemini |
 | Kimi | Kimi 会员页，[国内](https://www.kimi.com/code/console)和[海外](https://www.kimi.ai/code/console)的 Key 不通用 | DeepSeek；没连 DeepSeek 就只能打字 |
 
-截图和指令只发给你选的那一家，出错了也不会自己换到另一家。Key 只存在 Mac 钥匙串或 Windows 凭据管理器里，费用算在你自己的账户上。联网搜索只有用 DeepSeek 时才有，另外三家会直接打开网页查。
+截图和指令只发给你选的那一家，说话的录音发给负责识别的那一家，出错了也不会自己换到另一家。Key 只存在 Mac 钥匙串或 Windows 凭据管理器里，费用算在你自己的账户上。联网搜索只有用 DeepSeek 时才有，另外三家会直接打开网页查。
 
 各家拿到截图和指令以后怎么用，看各家的规定：
 

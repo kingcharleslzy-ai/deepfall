@@ -82,7 +82,7 @@ Deepfall 设置=Deepfall Settings
 ; ---- settings: Model ----
 模型=Model
 欢迎使用 Deepfall=Welcome to Deepfall
-先挑一家模型连上：填好 Key 点「验证并保存」，之后按唤醒快捷键呼出小窗，说话或打字都行。截图和指令只发给你选的那家模型，其余都留在这台电脑上。=First, pick a model, paste your key, and click “Check and save.” After that, press your shortcut and just talk or type. Screenshots and instructions go only to the AI company you pick. Everything else stays on this computer.
+先挑一家模型连上：填好 Key 点「验证并保存」，之后按唤醒快捷键呼出小窗，说话或打字都行。截图、指令和说话的录音会发给你选的模型公司，其余都留在这台电脑上。=First, pick a model, paste your key, and click “Check and save.” After that, press your shortcut and just talk or type. Screenshots, instructions, and voice recordings go to the AI company you pick. Everything else stays on this computer.
 运行环境与后台=Getting Deepfall ready
 第一次打开要联网下载约 173 MB（运行环境和 DeepSeek 官方后台引擎），装好后长期复用；下载时可以先填 Key=The first time, Deepfall downloads about 173 MB (Node.js and DeepSeek's official engine). You only do this once, and you can add your key while you wait.
 取消=Cancel

@@ -442,7 +442,7 @@ struct OnboardingView: View {
                 point("square.on.square.dashed", tr("独立隔离，不碰你的日常 DSH"), tr("自带一套专用后台，会话、设置互不影响。"))
                 point("hand.raised", tr("你接手它正用的应用，它就让开"), tr("只在你操作它正在用的那个应用时才礼让，空闲几秒后接着做；要停就点小窗「停止」或说「停」。"))
             }.frame(maxWidth: 420, alignment: .leading)
-            Text(tr("截图和指令只发给你选的那家模型，其余都留在这台电脑上。")).font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+            Text(tr("截图、指令和说话的录音会发给你选的模型公司，其余都留在这台电脑上。")).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.top, 8)
         }
     }
     func point(_ icon: String, _ head: String, _ body: String) -> some View {
@@ -612,8 +612,8 @@ struct OnboardingView: View {
         VStack(spacing: 6) {
             Image(systemName: icon).font(.title2).foregroundStyle(whaleBlue)
             Text(head).font(.headline)
-            Text(sub).font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.vertical, 16)
+            Text(sub).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).padding(.vertical, 16).padding(.horizontal, 10)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.07)))
     }
 

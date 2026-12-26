@@ -27,7 +27,7 @@ namespace Deepfall
         readonly Ui.TextBox hotkey = new Ui.TextBox { IsReadOnly = true, Width = 180, ClearButtonEnabled = false, TextAlignment = TextAlignment.Center, Cursor = Cursors.Hand };
         readonly Ui.ToggleSwitch autostart = new Ui.ToggleSwitch(), animations = new Ui.ToggleSwitch();
         readonly TextBlock account = Note("");
-        readonly Ui.InfoBar welcome = new Ui.InfoBar { Title = Lang.Of("欢迎使用 Deepfall"), Message = Lang.Of("先挑一家模型连上：填好 Key 点「验证并保存」，之后按唤醒快捷键呼出小窗，说话或打字都行。截图和指令只发给你选的那家模型，其余都留在这台电脑上。"),
+        readonly Ui.InfoBar welcome = new Ui.InfoBar { Title = Lang.Of("欢迎使用 Deepfall"), Message = Lang.Of("先挑一家模型连上：填好 Key 点「验证并保存」，之后按唤醒快捷键呼出小窗，说话或打字都行。截图、指令和说话的录音会发给你选的模型公司，其余都留在这台电脑上。"),
             IsOpen = true, IsClosable = false, Severity = Ui.InfoBarSeverity.Informational, Margin = new Thickness(0, 0, 0, 12) };
         readonly Ui.PasswordBox key = new Ui.PasswordBox { Margin = new Thickness(0, 12, 0, 12) };
         // The maker shown: the one picked here, else the one in use. Its words, links and key box are drawn when it changes.
@@ -371,7 +371,7 @@ namespace Deepfall
             picked = drawn;
             Check(null);
             if (!drawn!.Stored) { Say($"这里还没存 Key。"); return; }
-            Native.DeleteSecret(drawn.Target);
+            if (!Native.DeleteSecret(drawn.Target)) { Say($"没删掉，过一会儿再试。"); return; }
             Say($"密钥已删除。");
             panel.RestartHost();
         }

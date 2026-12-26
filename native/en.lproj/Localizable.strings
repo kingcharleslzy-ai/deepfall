@@ -157,7 +157,7 @@
 "自带一套专用后台，会话、设置互不影响。" = "It runs its own background service, in its own folder. Your API keys are kept in your Mac's keychain.";
 "你接手它正用的应用，它就让开" = "Step in, and it steps aside";
 "只在你操作它正在用的那个应用时才礼让，空闲几秒后接着做；要停就点小窗「停止」或说「停」。" = "Use the app it's working in and it waits, then picks back up a few seconds after you stop. To end the task, click Stop or say “stop.”";
-"截图和指令只发给你选的那家模型，其余都留在这台电脑上。" = "Screenshots and instructions go only to the AI company you pick. Everything else stays on this computer.";
+"截图、指令和说话的录音会发给你选的模型公司，其余都留在这台电脑上。" = "Screenshots, instructions, and voice recordings go to the AI company you pick. Everything else stays on this computer.";
 "连上模型" = "Connect a model";
 "Key 先免费验证一次，通过后才存进本机钥匙串。以后在设置里随时能换。" = "Your key gets a free check, then goes in your keychain. Change it any time in Settings.";
 "用哪家的模型" = "Pick a model";
@@ -188,7 +188,7 @@
 "辅助功能" = "Accessibility";
 "替你点按和输入。" = "Lets it click and type for you. ";
 "屏幕录制" = "Screen Recording";
-"看清屏幕才知道点哪。在列表里打开 DSH Computer Use；列表里没有，就把旁边提示里的图标拖进去。" = "Shows it where to click. Turn on DSH Computer Use in the list. Not there? Drag its icon in from the tip next to it.";
+"看清屏幕才知道点哪。在列表里打开 DSH Computer Use；列表里没有，就把旁边提示里的图标拖进去。" = "So it can see. Turn on DSH Computer Use in the list. Not there? Drag it in from the tip.";
 "麦克风" = "Microphone";
 "听你说话，列表里是 Deepfall。只打字可以先跳过。" = "So it can hear you. It's listed as Deepfall. Skip it if you'd rather type.";
 "已允许" = "Allowed";
@@ -217,7 +217,7 @@
 "可选一步：装上后可直接精准排版 Word、写带公式的 Excel、改 PPT，约需 30 秒，以后随时可在设置 › 体验里装卸。" = "Optional. With this, Deepfall can format Word documents, write Excel formulas and edit PowerPoint slides right in the file. It takes about 30 seconds. You can add or remove it any time in Settings › Experience.";
 "顺手安装" = "Install this too";
 "暂不安装，立即开始" = "Skip for now";
-"下载约 40 MB，占用约 120 MB，只放在它自己的文件夹里，不碰系统 Python。" = "About a 40 MB download that takes about 120 MB, in its own folder, away from the system Python.";
+"下载约 40 MB，占用约 120 MB，只放在它自己的文件夹里，不碰系统 Python。" = "About 40 MB to download, 120 MB on disk. The system Python isn't touched.";
 "装好后后台会自动重启一次，回到这里继续。" = "Deepfall restarts once when it's done, then brings you back here.";
 "已就绪，约 {大小} MB" = "All set, about {大小} MB";
 "试跑一句" = "Try it";
