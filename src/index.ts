@@ -228,9 +228,11 @@ export function apply(ctx: Context) {
 
   const office = existsSync(officePython)
   const rules = win ? office ? winOfficeGuidance : winGuidance : guidance(office)
+  // A vendor without web_search loses the two clauses that teach it, the same ones on both systems.
+  const searchless = rules.replace('在一次 web_search 里传 2～3 个互补查询，', '').replace('2 次搜索、', '')
   ctx.systemPrompt.section({
     name: 'flash-control:desktop', order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') + 1,
-    text: ({ agent }) => agent && enabled(agent) ? teach && session?.agent === agent ? teachRules : rules : '',
+    text: ({ agent }) => agent && enabled(agent) ? teach && session?.agent === agent ? teachRules : vendor?.search === false ? searchless : rules : '',
   })
   // Every shell the model runs inherits the host's environment: importing dfoffice leaves no __pycache__ in the plugin.
   if (office) process.env.PYTHONDONTWRITEBYTECODE = '1'
@@ -306,8 +308,8 @@ export function apply(ctx: Context) {
     memoDirty = false
     listAt = blocklist.list()
     teach = mode
-    vendor = (await using(ctx, (await settings.get()).vendor))?.vendor
-    const handle = await openPanelSession(ctx, win ? [] : [scheduleTool(panel.schedule), wallpaperTool(panel.wallpaper)], mode)
+    vendor = await inUse()
+    const handle = await openPanelSession(ctx, win ? [] : [scheduleTool(panel.schedule), wallpaperTool(panel.wallpaper)], mode, vendor?.search)
     session = handle
     try {
       await call(handle.agent, 'start', mode ? 'teach' : undefined)
@@ -506,7 +508,7 @@ export function apply(ctx: Context) {
     }
     if (action === 'submit' || stop) panel.send({type:'reply',text:''})
     // The panel knows this line by its first word and its last mark; no other status may look like it.
-    if (!opening && !session) panel.send({type:'status',phase:'active',detail:`连接 ${(await using(ctx, (await settings.get()).vendor))?.vendor.name ?? '模型'}…`,next:true})
+    if (!opening && !session) panel.send({type:'status',phase:'active',detail:`连接 ${(await inUse())?.name ?? '模型'}…`,next:true})
     const agent = await activeAgent(mode === 'teach')
     if (revision !== epoch) return
     if (agent !== session?.agent) return stop && !session ? stopped() : undefined
@@ -522,14 +524,14 @@ export function apply(ctx: Context) {
   let framing: Promise<void> | undefined
   const stale = () => !opening && !!session && (memoDirty || blocklist.list() !== listAt || !!lastDoneAt && Date.now() - lastDoneAt > 10 * 60_000)
     && controller.status(session.agent).phase === 'ready'
+  const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor
   const pushState = async () => {
-    const { thinking, vendor: picked } = await settings.get()
+    const { thinking } = await settings.get(), now = await inUse()
     const ready = await Promise.all(vendors.map(v => connected(ctx, v).catch(() => undefined)))
-    const now = await using(ctx, picked).catch(() => undefined)
     // The version this host really loaded, so the panel can tell a stale plugin from its own build, and the
     // package's own skins folder: the built-in pet ships once, here, never inside the app.
-    panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now.vendor, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
-      vendor:now?.vendor.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.vendor.levels[l]), voice:null })
+    panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
+      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:null })
   }
   const pushPermissions = async () => {
     const state = await ctx.get('cuaAccess')?.systemStatus().catch(() => undefined)

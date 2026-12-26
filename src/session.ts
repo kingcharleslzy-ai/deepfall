@@ -44,7 +44,9 @@ const cuaText = (text: string) => win ? text : text.replace(/^(- drag\(.*options
 const compaction: [string, object?][] = [['compaction-basic'],
   ['compaction-tool-result-pruner', { thresholdChars: 8192, headChars: 4096, tailChars: 1024 }]]
 
-export async function openPanelSession(ctx: Context, own: ToolDefinition[] = [], teach = false): Promise<{ agent: Agent, close: () => Promise<void> }> {
+// search: false leaves out DSH's web_search, which only a DeepSeek credential can use, and what the host
+// says about it; pages are fetched all the same.
+export async function openPanelSession(ctx: Context, own: ToolDefinition[] = [], teach = false, search = true): Promise<{ agent: Agent, close: () => Promise<void> }> {
   const loader = ctx.get('loader')
   const defaults = ctx.get('agentDefaultModel')
   const service = ctx.get('sessionData')
@@ -64,7 +66,7 @@ export async function openPanelSession(ctx: Context, own: ToolDefinition[] = [],
     agentOptions: defaults.currentSelection(),
     async setup(agentCtx) {
       // A teaching session mounts no shell, file, web, skill or document tool and none of its own: the program only.
-      await load(agentCtx, teach ? [] : parts)
+      await load(agentCtx, teach ? [] : parts.map(([name, config]) => name === 'tool-web' ? [name, { ...config, search }] : [name, config]))
       await load(agentCtx.isolate('compaction').isolate('toolResultPruner'), compaction)
       // Host-level tools (MCP servers, other plugins), also ones that connect
       // later, stay out; this session's own tools and cua_run_code remain.
@@ -73,7 +75,7 @@ export async function openPanelSession(ctx: Context, own: ToolDefinition[] = [],
       agentCtx.systemPrompt.section({ name: persona, order: agentCtx.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), text: teach ? teachIdentity : identity })
       agentCtx.on('system-prompt/assemble', async (_assembly, _context, next) => {
         const assembly = await next()
-        return { ...assembly, sections: assembly.sections.map(s => kept.has(s.name) && !(teach && /^tool:(?!cua_run_code$)/.test(s.name)) || s.retire ? s.name === 'computer-use:dsh-cua' ? { ...s, text: cuaText(s.text) } : s : { ...s, text: '' }),
+        return { ...assembly, sections: assembly.sections.map(s => kept.has(s.name) && !(teach && /^tool:(?!cua_run_code$)/.test(s.name)) && (search || s.name !== 'tool:web_search') || s.retire ? s.name === 'computer-use:dsh-cua' ? { ...s, text: cuaText(s.text) } : s : { ...s, text: '' }),
           contexts: assembly.contexts.filter(c => contexts.has(c.name)) }
       })
     },

@@ -28,6 +28,8 @@ export type Vendor = {
   images: { hold: number, keep: number, max?: number, bytes?: number }
   // DSH's web_search only takes a DeepSeek credential.
   search: boolean
+  // What pi-ai must keep with a tool call this package wrote itself (a teaching session's first look), so the next request may carry it.
+  replay?: { response: object, blocks: object[] }
 }
 
 // Every difference between the vendors, here only. In the order a vendor is taken when none was picked, or the picked one
@@ -38,13 +40,16 @@ export const vendors: readonly Vendor[] = [
     levels: { off: 'off', low: 'low', medium: 'high', high: 'max' }, images: { hold: 64, keep: 4 },
     routes: [{ provider: 'deepseek-official', url: 'https://api.deepseek.com/anthropic', key: 'DEEPSEEK_API_KEY', plugin: '@deepseek-ai/dsh-llm-deepseek-api-key' },
       { provider: 'deepseek-account', url: 'https://api.deepseek.com/anthropic', plugin: '@deepseek-ai/dsh-llm-deepseek-account' }] },
-  // 1,500 images and 512 MB a request. Each one is sent again every step, so far fewer are held.
+  // 1,500 images and 512 MB a request. Each one is uploaded again every step, so far fewer are held: 10 MB on a 4K screen.
   { id: 'openai', name: 'GPT 6.2 Sol', short: 'GPT', brand: 'GPT', company: 'OpenAI', model: 'gpt-6.2-sol', search: false,
-    levels: { low: 'low', medium: 'medium', high: 'high' }, images: { hold: 32, keep: 4, max: 40, bytes: 24 << 20 },
+    levels: { low: 'low', medium: 'medium', high: 'high' }, images: { hold: 20, keep: 4, max: 26, bytes: 16 << 20 },
     routes: [{ provider: 'openai', url: 'https://api.openai.com/v1', key: 'DEEPFALL_OPENAI_API_KEY' }] },
   // 3,600 images and, for data sent inline, 100 MB a request.
   { id: 'gemini', name: 'Gemini Helium', short: 'Gemini', brand: 'Gemini', company: 'Google', model: 'gemini-helium', search: false,
-    levels: { low: 'low', medium: 'medium', high: 'high' }, images: { hold: 32, keep: 4, max: 40, bytes: 24 << 20 },
+    // Google refuses a call without its signature; this is its documented mark for one the model did not write.
+    replay: { response: { kind: 'pi-ai', version: 2, api: 'google-generative-ai', provider: 'google', model: 'gemini-helium', stopReason: 'toolUse' },
+      blocks: [{ type: 'tool-call', thoughtSignature: 'skip_thought_signature_validator' }] },
+    levels: { low: 'low', medium: 'medium', high: 'high' }, images: { hold: 20, keep: 4, max: 26, bytes: 16 << 20 },
     routes: [{ provider: 'google', url: 'https://generativelanguage.googleapis.com/v1beta', key: 'DEEPFALL_GEMINI_API_KEY' }] },
   // The membership line takes 2 MB a request with everything in it: a third stays free for the text and the tools.
   // Two addresses with a key each, never interchangeable: the one that has a key is used.

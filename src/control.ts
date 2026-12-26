@@ -19,7 +19,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { ToolExecutionToken, ToolRunContext, ToolStep } from '@deepseek-ai/dsh-tools'
 import { appNames, discover, helpers, dropHelpers, named, program, type Front } from './desktop.ts'
 import { instant, knownId, tentative, type Instant } from './instant.ts'
-import { vendorOf } from './model.ts'
+import { vendorOf, vendors } from './model.ts'
 import { refusal, type Blocklist, type Known } from './blocklist.ts'
 import { expLog, expOn } from './exp-log.ts'
 import { closedTail, pick, snapshot, teachGate, unmark, type Mark, type Teach } from './teach.ts'
@@ -134,8 +134,8 @@ const bashLimit = 15000
 const bashTimeout = `命令 ${bashLimit / 1000} 秒未结束，已终止。确需更久请显式传 timeoutMs。`
 // A file read has no limit of its own and one held an open for 285 s: same limit, except on a folder the user may still be asked about.
 const readTimeout = `读文件 ${bashLimit / 1000} 秒没有返回，已放弃这次读取。不要原样重试，换个办法。`
-// Screenshots a task may hold unread before the oldest all but four are dropped at once (see offload).
-export const offloadCount = (live: number, all: boolean) => all ? live : live >= 64 ? live - 4 : 0
+// Screenshots a task may hold unread before all but the newest few are dropped at once (see offload); how many is the vendor's.
+export const offloadCount = (live: number, all: boolean, { hold, keep } = vendors[0]!.images) => all ? live : live >= hold ? live - keep : 0
 // Scripting another app raises the system automation prompt nobody can answer.
 const scripting = win ? winScripting : /\bosascript\b|tell\s+application/iu
 const scriptingRefusal = '禁止用 osascript 驱动应用，会触发系统自动化弹窗卡住；操作应用请用 cua_run_code，处理文件请用文件工具或直接命令。'
@@ -568,6 +568,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         // A local step is an assistant tool call with no reasoning. With thinking
         // on, DeepSeek rejects the next request of the same turn that carries it,
         // so Flash takes the first step itself; off keeps the local opening read.
+        // A teaching session always looks first: the vendors that cannot switch thinking off accept such a call.
         const thinking = !!modelSelection.reasoningEffort && modelSelection.reasoningEffort !== 'off'
         // Installed apps and the windows on screen, so only a real app name opens one.
         const { frontmost, order } = desk(), known = [...catalog(), ...[frontmost, ...order].flatMap(a => a ? [{ ...a, aliases: [] }] : [])]
@@ -579,7 +580,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         const sole = ids.length === 1 && !thinking && !s.teach && !s.step.local?.summary ? catalog().find(k => k.id === ids[0]) ?? { id: ids[0], name: ids[0] } : undefined
         const start = !!sole && !tentative(text) && !blocklist.blocked(sole)
         // "在某应用里……", a long request, a line naming one app and a follow-up to the last line's app all take the one opening read.
-        if (s.step.local?.observeOnly || !thinking && step === 1 && !s.step.local && (!!s.teach || !!last || !!sole || text.length >= 38 || (text.length >= 20 && /[，,、；;。\n]/u.test(text)))) {
+        if (s.step.local?.observeOnly || (!thinking || !!s.teach) && step === 1 && !s.step.local && (!!s.teach || !!last || !!sole || text.length >= 38 || (text.length >= 20 && /[，,、；;。\n]/u.test(text)))) {
           // The user's front window first; a blocked app is skipped, not read.
           const { frontmost, order } = desk()
           const allowed = [frontmost, ...order].filter((a): a is Front => !!a && !blocklist.blocked(a))
@@ -626,7 +627,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       delete progress.anchor
       delete progress.pointing
       const goal = s.goal && s.goal.length <= 640 ? '本次指令（仅供核对，已完成的不要重做）' + s.goal + '\n' : ''
-      const reason = still ? '同一窗口连续几轮像素点击后画面完全没变。先对照最新截图核对目标和坐标（直接用图上像素，不换算），或改用控件编号、菜单、键盘；再无变化就停下报告卡点。' : web ? '网页连续打不开或超时。不要再试同一网站，换搜索结果里的其他来源或国内能打开的站点。' : pointing >= 7 ? '已在同一窗口连续点击或拖动多次。若是可选调整，立即跳过，转到下一项。若属于必做步骤但无效，换用原生批量操作或其他控件。' : stalled ? '近期反复停在相似界面。若用户要求的结果没有实质进展，立即放下当前局部调整，先完成其余必需项；仅当它挡住后续步骤才换路径。不要重放已发出的操作。' : '任务已进行多轮，先核对还缺哪项必需结果。'
+      const reason = still ? '同一窗口连续几轮像素点击后画面完全没变。先对照最新截图核对目标和坐标（直接用图上像素，不换算），或改用控件编号、菜单、键盘；再无变化就停下报告卡点。' : web ? `网页连续打不开或超时。不要再试同一网站，换${vendorOf(modelSelection)!.search ? '搜索结果里的其他' : '别的'}来源或国内能打开的站点。` : pointing >= 7 ? '已在同一窗口连续点击或拖动多次。若是可选调整，立即跳过，转到下一项。若属于必做步骤但无效，换用原生批量操作或其他控件。' : stalled ? '近期反复停在相似界面。若用户要求的结果没有实质进展，立即放下当前局部调整，先完成其余必需项；仅当它挡住后续步骤才换路径。不要重放已发出的操作。' : '任务已进行多轮，先核对还缺哪项必需结果。'
       // Loop requests are frozen. Admit the reminder once, as a non-user
       // notice scoped to the ongoing task in the panel's in-memory log.
       const notice = createUserMessage({
@@ -638,11 +639,11 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     return decision
   }, { prepend: true })
 
-  // Keep the newest four screenshots. Only a long task reaching 64 unread ones
-  // drops the oldest 60 at once (#579: DeepSeek takes 600 images a request, and a
-  // cached old image costs 1/50 of the prefix a drop recomputes), so an ordinary
-  // task keeps its cached prefix intact and a long one breaks it once per batch; a
-  // new task drops all earlier ones. Same durable event as dsh-compaction-image-offload.
+  // Keep the newest few screenshots. Only a long task reaching the vendor's limit of
+  // unread ones drops the older ones at once (#579: DeepSeek takes 600 images a request,
+  // and a cached old image costs 1/50 of the prefix a drop recomputes, so it holds 64),
+  // so an ordinary task keeps its cached prefix intact and a long one breaks it once per
+  // batch; a new task drops all earlier ones. Same durable event as dsh-compaction-image-offload.
   async function offload(agent: Agent, all: boolean) {
     const session = agent.session
     const events = new Map((await session.readEvents()).map(e => [e.seq, e]))
@@ -654,7 +655,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       for (const block of session.deriveEventMessage(event)?.content ?? [])
         if (block.type === 'image') { if (!block.offloaded) live.push([seq, index]); index++ }
     }
-    const count = offloadCount(live.length, all)
+    const count = offloadCount(live.length, all, vendorOf(agent.model.current())?.images)
     if (!count) return
     const targets = new Map<SessionSeq, number[]>()
     for (const [seq, index] of live.slice(0, count)) targets.set(seq, [...targets.get(seq) ?? [], index])
@@ -696,7 +697,8 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       yield { type: 'block-start', index: 0, blockType: 'tool-call' }
       yield { type: 'tool-call-delta', index: 0, id, name: call.name, argumentsDelta: args }
       yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: call.name, arguments: args } }
-      yield { type: 'finish', reason: { kind: 'tool-calls' } }
+      const replayState = vendorOf(options)!.replay
+      yield { type: 'finish', reason: { kind: 'tool-calls' }, ...replayState && { replayState } }
       return
     }
     // Unlike connection-idle time, reasoning tokens do not buy more time.
