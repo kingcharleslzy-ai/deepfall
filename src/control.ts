@@ -54,7 +54,7 @@ type Target = { appHandle: string, windowId?: string }
 // click: this program's last input when it was a pixel click; shotOf: the window of its last screenshot.
 type Click = { win: string, x: number, y: number }
 type Run = { last?: Target, seen?: Target, extra?: string, n: number, input: number, shot: number, sent: number, tree?: string, read?: Target,
-  click?: Click, shotOf?: string, snap?: boolean,
+  click?: Click, shotOf?: string, snap?: boolean, unpasted?: boolean,
   scrolls?: { target: string, count: number }, pixel?: boolean, shown?: ContentBlock[],
   refresh?: (content: readonly { type: string }[]) => Promise<void> }
 type Control = {
@@ -150,8 +150,10 @@ const launchRefusal = '不要用命令行启动应用。打开应用或用应用
 const killing = win ? winKilling : /(?:^|[;&|(\n`]|\b(?:sudo|xargs|exec)\s+)\s*(?:\/(?:usr\/)?bin\/)?(killall|pkill|kill)\b(?!\s+-[0l]\b)([^;&|\n]*)/u
 const killRefusal = '不能用活动监视器、强制退出或命令行结束应用，用户没保存的内容会丢。应用卡死或没响应就停手，跟用户说清楚、由用户决定；查看进程用 ps。'
 // A top menu-bar item opened by invoke keeps its menu tracking: later keys run as menu shortcuts past an open sheet and can deadlock the app.
-// A made-up helper name (#504: one program error in seven) gets the real list, on that error only.
-export const helperHint = (text: string) => /\b(?:df\w*|cua_run_code) is not defined\b/.test(text) ? '可用助手只有 dfFind、dfReadPage、dfMenu、dfDialog、dfPasteFile、dfOpen 和 cua 对象；dfApp、dfWin 只在开场预读或 var [dfApp, dfWin] = await dfOpen(...) 之后才有。' : undefined
+// A made-up helper name (#504: one program error in seven) gets the real list, on that error only. A paste the app has no working
+// command for never started, unlike PASTE_NOT_CONSUMED, so the same text may be typed.
+const unpasted = /\bAccessibility element is disabled\b|\bNo standard Paste command is available\b/
+export const helperHint = (text: string, paste = false) => paste && unpasted.test(text) ? '这里不收粘贴，刚才什么都没贴进去。光标已经在输入框里就用 typeText 打同样的字；不在就先点进去，再打。' : /\b(?:df\w*|cua_run_code) is not defined\b/.test(text) ? '可用助手只有 dfFind、dfReadPage、dfMenu、dfDialog、dfPasteFile、dfOpen 和 cua 对象；dfApp、dfWin 只在开场预读或 var [dfApp, dfWin] = await dfOpen(...) 之后才有。' : undefined
 // A program that timed out before touching any window was doing a file or command job (#610): point it at those tools.
 const idleTimeout = '这段程序没有操作任何窗口就超时了。程序里只做窗口操作；读文件请用 read，跑命令请用命令行工具，不要原样重试。'
 const menuRefusal = '不要直接点开菜单栏的顶层菜单，展开的菜单会接走之后的按键并可能卡死应用。菜单命令用 await dfMenu(dfApp, "文件 > 存储") 一步触发，想看菜单内容就只传顶层菜单名给 dfMenu。'
@@ -1068,7 +1070,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         return { ...c, text }
       })
       if (changed) decision = { ...decision, content: after }
-      const hint = exec.name !== program ? undefined : helperHint(result.error.message + JSON.stringify(after))
+      const hint = exec.name !== program ? undefined : helperHint(result.error.message + JSON.stringify(after), run?.unpasted)
         ?? (run?.n === 0 && result.error.message.includes('(timeout)') ? idleTimeout : undefined)
       if (hint) decision = { ...decision, content: [...decision.content ?? after, { type: 'text', text: hint }] }
     }
@@ -1240,6 +1242,8 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         typeof result.value === 'object' && 'sessionLocked' in result.value && result.value.sessionLocked === true))
       s.failure = '屏幕锁了，我先停下。解锁后再叫我。'
     if (result.isError && isInput(op)) tally.unconfirmed = true
+    const run = runs.get(exec.parent.token)
+    if (run && op.method === 'paste' && result.isError && unpasted.test(result.error.message)) run.unpasted = true
     if (result.isError || s.failure) {
       show(s, 'active', s.failure ?? '本次操作未确认，请先核对窗口。')
       return
@@ -1250,7 +1254,6 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       if (tally.unconfirmed === 'read') delete tally.unconfirmed
     }
     blocklist.record(op, result.value)
-    const run = runs.get(exec.parent.token)
     const value = result.value
     // The session's warm target (#574): the app just brought forward, kept across lines until it quits.
     if (op.method === 'activate') s.target = s.selectors.get(op.params.appHandle) ?? s.target
