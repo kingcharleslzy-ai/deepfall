@@ -452,13 +452,15 @@ export function apply(ctx: Context) {
     // Another vendor, the same way; one without a key yet is kept and takes over once it has one.
     if (action === 'thinking' || action === 'model') {
       if (action === 'thinking' ? !isThinking(text) : !vendors.some(v => v.id === text)) return
+      // What is being heard was said to the vendor before.
+      if (action === 'model') listening?.abort()
       const taken = action === 'thinking' ? change({ thinking: text as Thinking }, '思考等级') : change({ vendor: text }, '模型')
       changing = taken.catch(() => false).finally(() => { changing = undefined })
       await taken
       return
     }
     // An account change: close the private session first; the panel then rewrites the login item, which restarts the host.
-    if (action === 'restart') { await end().catch(() => undefined); panel.send({ type:'restart' }); return }
+    if (action === 'restart') { listening?.abort(); await end().catch(() => undefined); panel.send({ type:'restart' }); return }
     // Screen recording just turned on: one frame through DSH Computer Use, answered with a yes or no only.
     // One probe at a time; the panel asks once per opening of its permission page.
     if (action === 'frame') {
