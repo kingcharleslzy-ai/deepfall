@@ -12,6 +12,7 @@ import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { open } from './control.ts'
 import { program } from './desktop.ts'
 import { teachIdentity } from './teach.ts'
+import { tr } from './lang.ts'
 import { win, winCwd, winIdentity } from './win.ts'
 
 // An empty directory outside the home tree: no project files to scan and no
@@ -50,7 +51,7 @@ export async function openPanelSession(ctx: Context, own: ToolDefinition[] = [],
   const loader = ctx.get('loader')
   const defaults = ctx.get('agentDefaultModel')
   const service = ctx.get('sessionData')
-  if (!loader || !defaults || !service) throw Error('DSH 标准会话服务尚未就绪，请稍后再试。')
+  if (!loader || !defaults || !service) throw Error(tr('DSH 标准会话服务尚未就绪，请稍后再试。'))
   const load = async (scope: Context, list: [string, object?][]) => {
     for (const [name, config] of list) scope.plugin(loader.unwrapExports(await loader.import(`@deepseek-ai/dsh-${name}`)), config)
   }

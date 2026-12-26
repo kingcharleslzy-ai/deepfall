@@ -4,6 +4,7 @@ import type { CuaOperation } from '@deepseek-ai/dsh-cua/api'
 import { defineDomain } from '@deepseek-ai/dsh-storage-domain'
 import * as z from 'zod/mini'
 import type { ZodType } from 'zod'
+import { tr } from './lang.ts'
 import { win } from './win.ts'
 
 // The user's own list of applications Deepfall must not operate. Empty by
@@ -29,7 +30,7 @@ export const pickApps = (rows: unknown) => (Array.isArray(rows) ? rows as { id?:
   .map(r => ({ id: r?.id, name: r?.displayName ?? r?.name }))
   .filter((r): r is { id: string, name: string } => typeof r.id === 'string' && typeof r.name === 'string' && r.name.trim() !== '')
   .slice(0, picks)
-export const refusal = (name: string) => '「' + name + '」在你的禁止名单里，我就不动它啦。'
+export const refusal = (name: string) => tr('「{应用}」在你的禁止名单里，我就不动它啦。', { 应用: name })
 
 // Same storage as DSH's own application permissions (dsh-cua permission-store):
 // one domain global per profile, so the list survives restarts of the host.
@@ -85,8 +86,8 @@ export function installBlocklist(ctx: Context, catalog: () => readonly Known[], 
     add(name: string, id?: string) {
       const item = resolve(id ?? name)
       if (id) { item.id = id; if (name.trim()) item.name = name.trim() }
-      if (!item.name) throw Error('请输入应用名称或标识。')
-      if (matches(self, item)) throw Error('Deepfall 自身已默认禁止操作。')
+      if (!item.name) throw Error(tr('请输入应用名称或标识。'))
+      if (matches(self, item)) throw Error(tr('Deepfall 自身已默认禁止操作。'))
       if (apps.some(e => (e.id && item.id && fold(e.id) === fold(item.id)) || fold(e.name) === fold(item.name)))
         return Promise.resolve(apps)
       return save([...apps, item])

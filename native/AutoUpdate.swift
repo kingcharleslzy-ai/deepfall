@@ -62,10 +62,12 @@ final class AutoUpdate: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
     @MainActor fileprivate func whenQuiet() async -> SPUUserUpdateChoice {
         app.holding = true
         if !app.busy { return .install }
-        app.say(AutoUpdate.line, seconds: 0)
+        app.say(tr("手上这件做完我就自动升级。不想等的话，点菜单栏图标选「先不升级」"), seconds: 0)
+        line = app.told
         return await withCheckedContinuation { waiting = $0 }
     }
-    static let line = "手上这件做完我就自动升级。不想等的话，点菜单栏图标选「先不升级」"
+    // Which of the panel's lines says so.
+    private var line: Int?
     // Only the wait can be skipped from the tray menu.
     var waits: Bool { waiting != nil }
     // Called on each render of the panel: the first quiet moment installs.
@@ -74,7 +76,7 @@ final class AutoUpdate: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
     // mark the version skipped (SPUUserDriver.h; SPUCoreBasedUpdateDriver.m cancelUpdate);
     // .dismiss would still install it when the app quits.
     func cancel() {
-        app.say("好，这次先不升级。想升级了，去设置里点「检查更新」", seconds: 5)
+        app.say(tr("好，这次先不升级。想升级了，去设置里点「检查更新」"), seconds: 5)
         finish(.skip)
     }
     // Taken and cleared before it resumes; handed to Sparkle, the hold stays.
@@ -97,7 +99,7 @@ final class AutoUpdate: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) { ended() }
     private func ended() {
         finish(.skip)
-        if app.notice == AutoUpdate.line { app.notice = ""; app.render() }
+        if app.told == line { app.notice = ""; app.render() }
     }
 
     // A menu bar app: a scheduled find also shows in the tray menu, which brings the alert forward.

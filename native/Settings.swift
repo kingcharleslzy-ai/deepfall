@@ -10,7 +10,7 @@ import SwiftUI
 enum Pane: Int, CaseIterable, Identifiable {
     case general, account, permissions, blocklist, actions, memo, experience, about
     var id: Int { rawValue }
-    var label: String { ["常规与唤醒", "模型", "系统权限", "应用禁止名单", "快捷动作", "小本子", "体验", "关于与卸载"][rawValue] }
+    var label: String { [tr("常规与唤醒"), tr("模型"), tr("系统权限"), tr("应用禁止名单"), tr("快捷动作"), tr("小本子"), tr("体验"), tr("关于与卸载")][rawValue] }
     var icon: String { ["gearshape", "cpu", "lock.shield", "hand.raised", "bolt", "book.closed", "sparkles", "info.circle"][rawValue] }
 }
 
@@ -28,7 +28,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     lazy var window: NSWindow = {
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: Settings.size),
                          styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.title = "Deepfall 设置"
+        w.title = tr("Deepfall 设置")
         w.isReleasedWhenClosed = false
         w.delegate = self
         w.contentViewController = NSHostingController(rootView: SettingsView(model: self, setup: setup))
@@ -72,6 +72,13 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         app.render()
     }
     func changed() { objectWillChange.send() }
+    // Outcomes said in the language before this one; what is under way keeps its line.
+    func forget() {
+        if !checking { update = "" }
+        if officeJob == nil { officeNote = "" }
+        (actNote, skinNote) = ("", "")
+        if app.memoSaving == nil { memoNote = "" }
+    }
 
     static func output(_ path: String, _ args: [String]) -> String {
         let p = Process(), out = Pipe()
@@ -99,29 +106,33 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     var source: String {
-        if host["keychain"] as? Bool == true { return "专用 API Key（已存钥匙串）" }
+        if host["keychain"] as? Bool == true { return tr("专用 API Key（已存钥匙串）") }
         switch host["provider"] as? String {
-        case "deepseek-account": return "日常 DSH 登录"
-        case "deepseek-official": return "日常 DSH 登录（其中的 API Key）"
+        case "deepseek-account": return tr("日常 DSH 登录")
+        case "deepseek-official": return tr("日常 DSH 登录（其中的 API Key）")
         default:
-            if !host.isEmpty, !setup.ready("deepseek") { return "未连接，请选一种账号来源" }
-            return Setup.agent["DEEPFALL_KEYCHAIN_SERVICE"] == Setup.service ? "专用 API Key（已存钥匙串）" : "日常 DSH 登录"
+            if !host.isEmpty, !setup.ready("deepseek") { return tr("未连接，请选一种账号来源") }
+            return Setup.agent["DEEPFALL_KEYCHAIN_SERVICE"] == Setup.service ? tr("专用 API Key（已存钥匙串）") : tr("日常 DSH 登录")
         }
     }
     // The host closes its session first and answers `restart`; writing the login
     // item then restarts it with the chosen account, and the new panel reopens here.
-    func restart(_ pane: Pane? = .account, saying: String = "正在重启后台…") {
+    func restart(_ pane: Pane? = .account, saying: String = tr("正在重启后台…"), by action: String = "restart") {
         busy = saying
+        leaving = action == "leave"
         if let pane { UserDefaults.standard.set(pane.rawValue, forKey: "settings.reopen") }
-        app.emit("restart")
+        app.emit(action)
     }
+    // Set while the host gives the trial up; the next launch says who answers from then on.
+    private var leaving = false
     func relaunch() {
+        if leaving { UserDefaults.standard.set(true, forKey: "trial.left") }
         setup.activate { [weak self] ok in
             self?.setup.keepAccount = false
             guard !ok else { return }
             UserDefaults.standard.removeObject(forKey: "settings.reopen")
-            self?.busy = "后台没有重启成功，请重试。"
-            self?.app.say("后台没有重启成功，请重试")
+            self?.busy = tr("后台没有重启成功，请重试。")
+            self?.app.say(tr("后台没有重启成功，请重试"))
         }
     }
 
@@ -134,9 +145,9 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var officeJob: Process?
     private var officeClock: Timer?
     var officeLine: String {
-        if officeJob != nil { return officeNote + "，已用 \(officeSeconds) 秒" }
-        if let mb = officeMB { return "已安装，约 \(mb) MB" }
-        return officeNote.isEmpty ? "未安装" : officeNote
+        if officeJob != nil { return tr("{步骤}，已用 {秒} 秒", ["步骤": officeNote, "秒": officeSeconds]) }
+        if let mb = officeMB { return tr("已安装，约 {大小} MB", ["大小": mb]) }
+        return officeNote.isEmpty ? tr("未安装") : officeNote
     }
     func officeSize() {
         officeMB = FileManager.default.fileExists(atPath: Settings.officeDir + "/bin/python")
@@ -156,7 +167,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
             let lines = String(decoding: h.availableData, as: UTF8.self).split(separator: "\n").map(String.init)
             DispatchQueue.main.async {
                 for line in lines {
-                    if line.hasPrefix("DEEPFALL_PROGRESS:") { self?.officeNote = "安装中：" + line.split(separator: ":", maxSplits: 2).last! } else { last = line }
+                    if line.hasPrefix("DEEPFALL_PROGRESS:") { self?.officeNote = tr("安装中：{步骤}", ["步骤": line.split(separator: ":", maxSplits: 2).last!]) } else { last = line }
                 }
             }
         }
@@ -167,41 +178,43 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
                 self.officeJob = nil
                 self.officeClock?.invalidate()
                 self.officeSize()
-                self.officeNote = p.terminationStatus == 0 ? "" : last.isEmpty ? "没装好，请重试。" : last
+                self.officeNote = p.terminationStatus == 0 ? "" : last.isEmpty ? tr("没装好，请重试。") : last
                 // Installed or removed: the host picks the change up at its next start.
                 if p.terminationStatus == 0, reopen == nil || !self.host.isEmpty { self.setup.keepAccount = true; self.restart(reopen) }
             }
         }
-        officeNote = verb == "install" ? "安装中：选下载来源" : "正在卸载"
+        officeNote = verb == "install" ? tr("安装中：选下载来源") : tr("正在卸载")
         officeSeconds = 0
         officeClock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.officeSeconds += 1 }
         officeJob = p
-        if (try? p.run()) == nil { officeJob = nil; officeClock?.invalidate(); officeNote = "无法启动安装程序。" }
+        if (try? p.run()) == nil { officeJob = nil; officeClock?.invalidate(); officeNote = tr("无法启动安装程序。") }
     }
 
-    var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知" }
+    var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? tr("未知") }
     // The plugin the running host really loaded, when it is not this panel's build.
     var stalePlugin: String? {
         guard let build = host["pluginBuild"] as? Int, build != Setup.ownBuild else { return nil }
-        return host["pluginVersion"] as? String ?? "未知"
+        return host["pluginVersion"] as? String ?? tr("未知")
     }
 
     // Only on the button: GitHub's latest-release redirect names the tag; nothing is downloaded.
     @Published var update = ""
+    @Published var checking = false
     @Published var release: URL?
     func checkUpdate() {
-        update = "正在检查…"
+        (update, checking) = (tr("正在检查…"), true)
         release = nil
         var request = URLRequest(url: URL(string: "https://github.com/kingcharleslzy-ai/deepfall/releases/latest")!, timeoutInterval: 12)
         request.httpMethod = "HEAD"
         URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] _, response, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.checking = false
                 guard (response as? HTTPURLResponse)?.statusCode == 200, let url = response?.url, let tag = Settings.tag(url) else {
-                    self.update = "暂时无法检查更新，请稍后再试"; return
+                    self.update = tr("暂时无法检查更新，请稍后再试"); return
                 }
                 let newer = Settings.newer(tag, than: self.version)
-                self.update = newer ? "发现新版本 v\(tag)" : "已是最新版本（当前 v\(self.version)）"
+                self.update = tr(newer ? "发现新版本 v{版本}" : "已是最新版本（当前 v{版本}）", ["版本": newer ? tag : self.version])
                 self.release = newer ? url : nil
             }
         }.resume()
@@ -221,11 +234,11 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         }
         return false
     }
-    // The first three are processes; the last is a setting.
-    var rows: [(String, Bool, String)] {
-        [("后台宿主", !host.isEmpty, "运行中"), ("悬浮小窗", true, "运行中"), ("电脑操作辅助程序", helper, "运行中"), ("登录时自动启动", login, "已开启")]
+    // Three processes, and one setting, which is on or off rather than running.
+    var rows: [(name: String, on: Bool, setting: Bool)] {
+        [(tr("后台宿主"), !host.isEmpty, false), (tr("悬浮小窗"), true, false), (tr("电脑操作辅助程序"), helper, false), (tr("登录时自动启动"), login, true)]
     }
-    static func state(_ row: (String, Bool, String)) -> String { row.1 ? row.2 : row.2 == "已开启" ? "已关闭" : "未运行" }
+    static func state(_ row: (name: String, on: Bool, setting: Bool)) -> String { row.setting ? row.on ? tr("已开启") : tr("已关闭") : row.on ? tr("运行中") : tr("未运行") }
     // Versions, architecture and on/off states only: no key, user name or path.
     var diagnostics: String {
         var arch = "x86_64"
@@ -233,11 +246,11 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         arch = "arm64"
         #endif
         let os = ProcessInfo.processInfo.operatingSystemVersion
-        return (["Deepfall \(version)（\(arch)）", "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"]
-            + rows.map { "\($0.0)：\(Settings.state($0))" }
-            + ["电脑操作组件：\(host["cua"] as? Bool == true ? "已就绪" : "未就绪")", "模型：\(setup.model(setup.vendor) ?? (setup.models == nil ? "DeepSeek" : "未连接"))", "DeepSeek 账号来源：\(source)",
-               "辅助功能：\(setup.accessibility ? "已允许" : "未允许")", "屏幕录制：\(setup.screenRecording ? "已允许" : "未允许")",
-               "麦克风：\(setup.microphone == .authorized ? "已允许" : "未允许")"]).joined(separator: "\n")
+        let item = { (name: String, value: String) in tr("{名称}：{状态}", ["名称": name, "状态": value]) }, allowed = { $0 ? tr("已允许") : tr("未允许") }
+        return ([tr("Deepfall {版本}（{架构}）", ["版本": version, "架构": arch]), "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"]
+            + rows.map { item($0.name, Settings.state($0)) }
+            + [item(tr("电脑操作组件"), host["cua"] as? Bool == true ? tr("已就绪") : tr("未就绪")), item(tr("模型"), setup.model(setup.vendor) ?? (setup.models == nil ? "DeepSeek" : tr("未连接"))), item(tr("DeepSeek 账号来源"), source),
+               item(tr("辅助功能"), allowed(setup.accessibility)), item(tr("屏幕录制"), allowed(setup.screenRecording)), item(tr("麦克风"), allowed(setup.microphone == .authorized))]).joined(separator: "\n")
     }
 
     // The plugin's script stops the host and its signed parent, then removes the login
@@ -252,7 +265,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
             .map { URL(fileURLWithPath: $0).appendingPathComponent("bin/deepfall").path }
             .first { FileManager.default.isExecutableFile(atPath: $0) }
         guard Setup.run(installed ?? Setup.tool, ["uninstall", "--all"], env: env) == 0 else {
-            busy = "卸载没有完成：后台没有退出或文件没有删掉，应用还在，请稍后重试。"; return
+            busy = tr("卸载没有完成：后台没有退出或文件没有删掉，应用还在，请稍后重试。"); return
         }
         for path in ["/Applications/Deepfall.app", NSHomeDirectory() + "/Applications/Deepfall.app"]
             where Bundle(path: path)?.bundleIdentifier == "app.deepfall.panel" {
@@ -297,11 +310,11 @@ struct SettingsView: View {
             .navigationTitle((model.pane ?? .general).label)
         }
         .frame(width: Settings.size.width, height: Settings.size.height)
-        .alert("完全卸载 Deepfall？", isPresented: $confirming) {
-            Button("卸载", role: .destructive) { model.uninstall() }
-            Button("取消", role: .cancel) {}
+        .alert(tr("完全卸载 Deepfall？"), isPresented: $confirming) {
+            Button(tr("卸载"), role: .destructive) { model.uninstall() }
+            Button(tr("取消"), role: .cancel) {}
         } message: {
-            Text("将停止后台、移除登录项，删除 Deepfall 的数据文件夹和专用钥匙串条目，并把 Deepfall 移到废纸篓；你的快捷动作、小本子和导入的皮肤也会一起删掉。日常 DSH 的登录和数据不受影响。此操作不能撤销。")
+            Text(tr("将停止后台、移除登录项，删除 Deepfall 的数据文件夹和专用钥匙串条目，并把 Deepfall 移到废纸篓；你的快捷动作、小本子和导入的皮肤也会一起删掉。日常 DSH 的登录和数据不受影响。此操作不能撤销。"))
         }
     }
 
@@ -315,7 +328,7 @@ struct SettingsView: View {
         Section {
             HStack {
                 Spacer()
-                Text(setup.hotkey.isEmpty ? "未设置" : setup.hotkey)
+                Text(setup.hotkey.isEmpty ? tr("未设置") : setup.hotkey)
                     .font(.system(size: 30, weight: .medium, design: .rounded))
                     .padding(.horizontal, 24).padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.1)))
@@ -329,16 +342,22 @@ struct SettingsView: View {
                 }
             }.frame(maxWidth: .infinity)
             HStack {
-                Button("录制新快捷键…") { model.app.recordHotkey() }
-                Button("恢复默认") { model.app.resetHotkey() }
+                Button(tr("录制新快捷键…")) { model.app.recordHotkey() }
+                Button(tr("恢复默认")) { model.app.resetHotkey() }
                 Spacer()
-                caption("被其他应用占用时保留原快捷键，立即生效")
+                caption(tr("被其他应用占用时保留原快捷键，立即生效"))
             }
-        } header: { Text("唤醒快捷键") }
+        } header: { Text(tr("唤醒快捷键")) }
         Section {
-            toggle("登录时自动启动", "关闭后本次照常运行，下次登录不再自动启动后台", Binding(get: { model.login }, set: { model.setLogin($0) }))
-            LabeledContent("新手引导") {
-                Button("重新运行新手引导…") { model.window.close(); model.app.onboarding.show(from: .welcome) }
+            toggle(tr("登录时自动启动"), tr("关闭后本次照常运行，下次登录不再自动启动后台"), Binding(get: { model.login }, set: { model.setLogin($0) }))
+            LabeledContent(tr("新手引导")) {
+                Button(tr("重新运行新手引导…")) { model.window.close(); model.app.onboarding.show(from: .welcome) }
+            }
+            // The same words in either language, so a wrong pick can be found again.
+            Picker("语言 / Language", selection: Binding(get: { Lang.choice }, set: { model.app.setLang($0) })) {
+                Text("跟随系统 / Follow system").tag(Lang.Choice.system)
+                Text("中文").tag(Lang.Choice.zh)
+                Text("English").tag(Lang.Choice.en)
             }
         }
     }
@@ -348,50 +367,72 @@ struct SettingsView: View {
         // An older host works with DeepSeek only: nothing to choose.
         if !setup.older {
             Section {
-                Picker("用哪家的模型", selection: Binding(get: { setup.maker }, set: { setup.pick($0) })) {
+                Picker(tr("用哪家的模型"), selection: Binding(get: { setup.maker }, set: { setup.pick($0) })) {
                     ForEach(Setup.vendors.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
                 }.pickerStyle(.segmented)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) { dot(setup.using == v.id); Text(standing(v)) }
+                    if v.id == "trial", let left = setup.remaining { Text(left) }
                     caption(v.about)
                     if let voice = spoken(v) { caption(voice) }
                 }
                 if v.id == "deepseek" { origin }
-            } footer: { caption("连上的几家点一下就换，会开启新对话。") }
+            } footer: { caption(tr("连上的几家点一下就换，会开启新对话。")) }
         } else { Section { origin } }
+        if v.id == "trial" { trial(v) } else { own(v, key) }
+    }
+    @ViewBuilder func own(_ v: Setup.Vendor, _ key: Setup.Key) -> some View {
         Section {
             if v.maker == "kimi" { KimiSide(setup: setup) }
             HStack {
-                KeyField(setup: setup, vendor: v, prompt: "粘贴 \(v.name) 的 Key（⌘V）").id(v.id)
-                if setup.saved.contains(v.id) { Button("删除密钥") { drop(v) }.disabled(!model.busy.isEmpty) }
+                KeyField(setup: setup, vendor: v, prompt: tr("粘贴 {模型} 的 Key（⌘V）", ["模型": v.name])).id(v.id)
+                if setup.saved.contains(v.id) { Button(tr("删除密钥")) { drop(v) }.disabled(!model.busy.isEmpty) }
             }
-            KeyLine(key: key, company: v.company, saved: setup.fresh.contains(v.id) ? "Key 已存入钥匙串，重启后台后生效" : "Key 已存入钥匙串")
+            KeyLine(key: key, company: v.company, saved: setup.fresh.contains(v.id) ? tr("Key 已存入钥匙串，重启后台后生效") : tr("Key 已存入钥匙串"))
             VendorLinks(vendor: v)
-        } header: { Text(setup.saved.contains(v.id) ? "替换 API Key" : "API Key") } footer: {
-            caption("先调一次免费的模型列表接口验证，通过后才写进本机钥匙串。" + (v.maker == "kimi" ? "国内和海外的 Key 不通用，只留最后存的那把。" : ""))
+        } header: { Text(setup.saved.contains(v.id) ? tr("替换 API Key") : tr("API Key")) } footer: {
+            caption(tr("先调一次免费的模型列表接口验证，通过后才写进本机钥匙串。") + (v.maker == "kimi" ? tr("国内和海外的 Key 不通用，只留最后存的那把。") : ""))
         }
         if v.id == "deepseek", setup.dailyLogin {
             Section {
                 LabeledContent {
-                    Button("改用日常 DSH 登录") { setup.account = "daily"; model.switched = true; model.restart() }.disabled(!model.busy.isEmpty)
-                } label: { VStack(alignment: .leading, spacing: 2) { Text("本机已登录日常 DSH"); caption("只复用登录，不读取登录文件内容；钥匙串里的 Key 保留") } }
+                    Button(tr("改用日常 DSH 登录")) { setup.account = "daily"; model.switched = true; model.restart() }.disabled(!model.busy.isEmpty)
+                } label: { VStack(alignment: .leading, spacing: 2) { Text(tr("本机已登录日常 DSH")); caption(tr("只复用登录，不读取登录文件内容；钥匙串里的 Key 保留")) } }
             }
         }
         Section {
             HStack {
-                caption(!model.busy.isEmpty ? model.busy : v.id == "deepseek" ? "更换账号后将重启 Deepfall 后台，当前对话会结束。" : "新存的 Key 要重启后台才生效，当前对话会结束。")
+                caption(!model.busy.isEmpty ? model.busy : v.id == "deepseek" ? tr("更换账号后将重启 Deepfall 后台，当前对话会结束。") : tr("新存的 Key 要重启后台才生效，当前对话会结束。"))
                 Spacer()
                 if model.switched || !setup.fresh.isEmpty {
-                    Button("立即重启生效") { restart(v) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(!model.busy.isEmpty)
+                    Button(tr("立即重启生效")) { restart(v) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(!model.busy.isEmpty)
                 } else {
-                    Button("立即重启生效") { restart(v) }.buttonStyle(.bordered).disabled(!model.busy.isEmpty)
+                    Button(tr("立即重启生效")) { restart(v) }.buttonStyle(.bordered).disabled(!model.busy.isEmpty)
                 }
             }
         }
     }
-    var origin: some View { LabeledContent("当前来源") { Text(model.source).foregroundStyle(whaleBlue) } }
+    // An invite code in place of a key, a first one or another; the pass it brings takes over at once, with the restart it needs.
+    @ViewBuilder func trial(_ v: Setup.Vendor) -> some View {
+        let given = setup.saved.contains(v.id)
+        Section {
+            HStack { KeyField(setup: setup, vendor: v, prompt: tr("邀请码"), button: given ? tr("保存") : tr("开始试用")) { restart(v) } }.disabled(!model.busy.isEmpty)
+            KeyLine(key: setup.checks[v.id] ?? .none, company: "", saved: "")
+            VendorLinks(vendor: v)
+        } header: { Text(given ? tr("换一个新码") : tr("邀请码")) } footer: { caption(model.busy.isEmpty ? tr("领到后会自动重启后台，当前对话会结束。") : model.busy) }
+        if given {
+            Section {
+                Button(tr("退出试用")) {
+                    guard setup.drop(v) else { return }
+                    setup.keepAccount = true
+                    model.restart(saying: tr("正在退出试用…"), by: "leave")
+                }.disabled(!model.busy.isEmpty)
+            }
+        }
+    }
+    var origin: some View { LabeledContent(tr("当前来源")) { Text(model.source).foregroundStyle(whaleBlue) } }
     // Another company's key leaves the login item's DeepSeek account as it is.
-    func restart(_ v: Setup.Vendor, saying: String = "正在重启后台…") {
+    func restart(_ v: Setup.Vendor, saying: String = tr("正在重启后台…")) {
         if v.id != "deepseek", !setup.moved { setup.keepAccount = true }
         model.restart(saying: saying)
     }
@@ -399,21 +440,23 @@ struct SettingsView: View {
     func drop(_ v: Setup.Vendor) {
         guard setup.drop(v) else { return }
         if v.id == "deepseek" { setup.keepAccount = true }
-        restart(v, saying: "密钥已删除。" + (setup.bare ? "一把 Key 都没有了，重启后在这页填一把就能用。" : "正在重启后台…"))
+        restart(v, saying: setup.bare ? tr("密钥已删除。一把 Key 都没有了，重启后在这页填一把就能用。") : tr("密钥已删除。正在重启后台…"))
     }
     func standing(_ v: Setup.Vendor) -> String {
-        if setup.using == v.id { return "正在用 " + (setup.model(v.maker) ?? v.name) }
+        if setup.using == v.id { return tr("正在用 {模型}", ["模型": setup.model(v.maker) ?? v.name]) }
         if let other = setup.otherSide(v) {
-            return (setup.using == other.id ? "现在用的是" : "存的是") + other.side + "那把"
-                + (setup.saved.contains(v.id) ? "，重启后台就换过去。" : "。填好" + v.side + "的 Key 就换过去。")
+            let used = setup.using == other.id
+            return tr(setup.saved.contains(v.id) ? used ? "现在用的是{来源一}那把，重启后台就换过去。" : "存的是{来源一}那把，重启后台就换过去。"
+                : used ? "现在用的是{来源一}那把。填好{来源二}的 Key 就换过去。" : "存的是{来源一}那把。填好{来源二}的 Key 就换过去。", ["来源一": other.side, "来源二": v.side])
         }
-        return setup.ready(v.maker) ? "正在换过去…" : setup.connected(v.maker) ? "重启后台就能用" : "填好 Key 就能用"
+        if v.id == "trial", !setup.connected(v.id) { return tr("有邀请码？填上直接用 GPT 6.2 Sol。") }
+        return setup.ready(v.maker) ? tr("正在换过去…") : setup.connected(v.maker) ? tr("重启后台就能用") : tr("填好 Key 就能用")
     }
     // Who hears speech, for the company in use only: that is what the host reports.
     func spoken(_ v: Setup.Vendor) -> String? {
-        guard setup.vendor == v.maker, let voice = model.host["voice"] else { return nil }
-        guard let by = Setup.vendors.first(where: { $0.id == voice as? String }) else { return v.maker == "kimi" ? "Kimi 不带语音识别，先打字吧" : nil }
-        return by.maker == v.maker ? "说话由 \(by.name) 识别。" : "\(v.name) 没有语音识别，用的是 \(by.name) 的。"
+        guard setup.vendor == v.maker, v.id != "trial", let voice = model.host["voice"] else { return nil }
+        guard let by = Setup.vendors.first(where: { $0.id == voice as? String }) else { return v.maker == "kimi" ? tr("Kimi 不带语音识别，先打字吧") : nil }
+        return tr(by.maker == v.maker ? "说话由 {公司} 识别。" : "{模型} 没有语音识别，用的是 {公司} 的。", ["模型": v.name, "公司": by.name])
     }
 
     // Two fixed sections: an index-keyed ForEach of sections and rows let the grouped
@@ -421,24 +464,24 @@ struct SettingsView: View {
     @ViewBuilder var permissions: some View {
         let ek = { (t: EKEntityType) in [EKAuthorizationStatus.fullAccess: 1, .notDetermined: 0][EKEventStore.authorizationStatus(for: t)] ?? -1 }
         Section {
-            grant("accessibility", "辅助功能", "DSH Computer Use · 替你点按和输入", setup.accessibility ? 1 : -1, "Privacy_Accessibility", core: true)
-            grant("rectangle.dashed.badge.record", "屏幕录制", (setup.screenRecording ? setup.frameNote : nil) ?? "DSH Computer Use · 看清屏幕才知道点哪", setup.screenRecording ? 1 : -1, "Privacy_ScreenCapture", core: true)
-        } header: { Text("电脑操作（核心必需）") } footer: { caption(Setup.controlHint + "打开后这里每秒自动刷新变绿，不用重启。") }
+            grant("accessibility", tr("辅助功能"), tr("DSH Computer Use · 替你点按和输入"), setup.accessibility ? 1 : -1, "Privacy_Accessibility", core: true)
+            grant("rectangle.dashed.badge.record", tr("屏幕录制"), (setup.screenRecording ? setup.frameNote : nil) ?? tr("DSH Computer Use · 看清屏幕才知道点哪"), setup.screenRecording ? 1 : -1, "Privacy_ScreenCapture", core: true)
+        } header: { Text(tr("电脑操作（核心必需）")) } footer: { caption(Setup.controlHint + tr("打开后这里每秒自动刷新变绿，不用重启。")) }
         Section {
-            grant("mic", "麦克风", "Deepfall · 听你说话，只打字可不开", [AVAuthorizationStatus.authorized: 1, .notDetermined: 0][setup.microphone] ?? -1, "Privacy_Microphone")
-            grant("calendar", "日历", "Deepfall · 直接写入日程", ek(.event), "Privacy_Calendars")
-            grant("checklist", "提醒事项", "Deepfall · 直接写入提醒", ek(.reminder), "Privacy_Reminders")
+            grant("mic", tr("麦克风"), tr("Deepfall · 听你说话，只打字可不开"), [AVAuthorizationStatus.authorized: 1, .notDetermined: 0][setup.microphone] ?? -1, "Privacy_Microphone")
+            grant("calendar", tr("日历"), tr("Deepfall · 直接写入日程"), ek(.event), "Privacy_Calendars")
+            grant("checklist", tr("提醒事项"), tr("Deepfall · 直接写入提醒"), ek(.reminder), "Privacy_Reminders")
             // No status light: a folder grant cannot be read without touching the folder.
-            row(nil, "folder", "桌面、下载、文稿", "Deepfall · 用到时由系统询问一次") { Button("前往系统设置") { setup.open("Privacy_FilesAndFolders") } }
-        } header: { Text("按需使用") } footer: { caption("用到时由系统询问，拒绝后可在这里前往系统设置。") }
+            row(nil, "folder", tr("桌面、下载、文稿"), tr("Deepfall · 用到时由系统询问一次")) { Button(tr("前往系统设置")) { setup.open("Privacy_FilesAndFolders") } }
+        } header: { Text(tr("按需使用")) } footer: { caption(tr("用到时由系统询问，拒绝后可在这里前往系统设置。")) }
     }
     // 1 allowed, 0 not asked yet, -1 not allowed. Calendar and reminders show EventKit's own status.
     func grant(_ icon: String, _ title: String, _ sub: String, _ state: Int, _ pane: String, core: Bool = false) -> some View {
         row(state > 0, icon, title, sub) {
-            if state > 0 { Text("已允许").foregroundStyle(.green) }
-            else if state == 0, pane == "Privacy_Microphone" { Button("允许") { setup.open(pane) } }
-            else if state == 0, !core { Text("未询问").foregroundStyle(.secondary) }
-            else { Button(core ? "去系统设置开启" : "已拒绝 · 去系统设置") { setup.open(pane) } }
+            if state > 0 { Text(tr("已允许")).foregroundStyle(.green) }
+            else if state == 0, pane == "Privacy_Microphone" { Button(tr("允许")) { setup.open(pane) } }
+            else if state == 0, !core { Text(tr("未询问")).foregroundStyle(.secondary) }
+            else { Button(core ? tr("去系统设置开启") : tr("已拒绝 · 去系统设置")) { setup.open(pane) } }
         }
     }
     func row(_ on: Bool?, _ icon: String, _ title: String, _ sub: String, @ViewBuilder trailing: () -> some View) -> some View {
@@ -453,7 +496,7 @@ struct SettingsView: View {
 
     @ViewBuilder var blocklist: some View {
         Section {
-            if model.app.blocked.isEmpty { caption("当前为空，默认允许所有应用") }
+            if model.app.blocked.isEmpty { caption(tr("当前为空，默认允许所有应用")) }
             ForEach(model.app.blocked, id: \.self) { a in
                 HStack {
                     if let id = a["id"], let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
@@ -462,45 +505,45 @@ struct SettingsView: View {
                     Text(a["name"] ?? "")
                     Spacer()
                     Button { model.app.send(a, as: "unblock") } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
-                        .buttonStyle(.borderless).help("移出禁止名单")
+                        .buttonStyle(.borderless).help(tr("移出禁止名单"))
                 }
             }
-        } header: { Text("已禁止的应用") } footer: { caption("Deepfall 不会操作名单里的应用，改动立即生效。") }
+        } header: { Text(tr("已禁止的应用")) } footer: { caption(tr("Deepfall 不会操作名单里的应用，改动立即生效。")) }
         Section {
-            Menu("添加正在运行的应用") {
+            Menu(tr("添加正在运行的应用")) {
                 ForEach(model.app.runningApps(), id: \.processIdentifier) { a in
                     Button(a.localizedName ?? a.bundleIdentifier!) { model.app.send(["name": a.localizedName ?? a.bundleIdentifier!, "id": a.bundleIdentifier!], as: "block") }
                 }
             }
-            Button("从应用程序文件夹选择…") { model.app.pickApp() }
+            Button(tr("从应用程序文件夹选择…")) { model.app.pickApp() }
         }
     }
 
     @ViewBuilder var actions: some View {
         Section {
-            if model.app.actionsRaw == nil { caption("快捷动作的数据读不了，已停用；原文件没有动。") }
+            if model.app.actionsRaw == nil { caption(tr("快捷动作的数据读不了，已停用；原文件没有动。")) }
             ForEach(Array((model.app.actionsRaw ?? []).enumerated()), id: \.offset) { _, entry in
                 if let a = Act(entry) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) { Text(a.run ? a.name : "常用指令"); caption(a.text).lineLimit(2) }
+                        VStack(alignment: .leading, spacing: 2) { Text(a.run ? a.name : tr("常用指令")); caption(a.text).lineLimit(2) }
                         Spacer()
-                        Button(a.run ? "编辑" : "转为快捷动作") { var d = a; d.run = true; model.draft = d; model.actNote = "" }
-                        Button { model.app.dropAct(a.id) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }.buttonStyle(.borderless).help("删除")
+                        Button(a.run ? tr("编辑") : tr("转为快捷动作")) { var d = a; d.run = true; model.draft = d; model.actNote = "" }
+                        Button { model.app.dropAct(a.id) } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }.buttonStyle(.borderless).help(tr("删除"))
                     }
-                } else { caption("这条坏了，不会执行") }
+                } else { caption(tr("这条坏了，不会执行")) }
             }
-        } header: { Text("快捷动作与常用指令") } footer: { caption("在小窗里打字或说出动作的名字就会执行，手上有事时不会发；常用指令点了只放进输入框。") }
+        } header: { Text(tr("快捷动作与常用指令")) } footer: { caption(tr("在小窗里打字或说出动作的名字就会执行，手上有事时不会发；常用指令点了只放进输入框。")) }
         Section {
-            TextField("名字", text: $model.draft.name, prompt: Text("1～12 个字，如：周报"))
-            TextField("指令", text: $model.draft.text, prompt: Text("要发的话；{填空} 发之前问你，{剪贴板} 粘贴并预览"), axis: .vertical).lineLimit(2...5)
+            TextField(tr("名字"), text: $model.draft.name, prompt: Text(tr("1～12 个字，如：周报")))
+            TextField(tr("指令"), text: $model.draft.text, prompt: Text(tr("要发的话；{填空} 发之前问你，{剪贴板} 粘贴并预览")), axis: .vertical).lineLimit(2...5)
             let slots = Quick.slots(model.draft.text)
-            if !slots.isEmpty { caption("发之前会问：" + slots.map { $0 == Quick.clip ? "剪贴板（粘贴并预览）" : $0 }.joined(separator: "、")) }
+            if !slots.isEmpty { caption(tr("发之前会问：{填空}", ["填空": slots.map { Quick.isClip($0) ? tr("剪贴板（粘贴并预览）") : $0 }.joined(separator: tr("、"))])) }
             HStack {
                 caption(model.actNote).foregroundStyle(.orange)
                 Spacer()
-                Button("保存") { model.saveDraft() }.buttonStyle(.borderedProminent).tint(whaleBlue)
+                Button(tr("保存")) { model.saveDraft() }.buttonStyle(.borderedProminent).tint(whaleBlue)
             }
-        } header: { Text(model.app.actions.contains { $0.id == model.draft.id } ? "修改快捷动作" : "新建快捷动作") }
+        } header: { Text(model.app.actions.contains { $0.id == model.draft.id } ? tr("修改快捷动作") : tr("新建快捷动作")) }
     }
 
     @ViewBuilder var memo: some View {
@@ -508,117 +551,117 @@ struct SettingsView: View {
         Section {
             TextEditor(text: Binding(get: { text }, set: { model.memoText = $0; model.app.render() })).font(.body).frame(height: 190)
             HStack {
-                caption("已用 \(Quick.lines(text).reduce(0) { $0 + $1.count })／400 字 · 每行一条，最多 12 条、每条 60 字")
+                caption(tr("已用 {数量}／400 字 · 每行一条，最多 12 条、每条 60 字", ["数量": Quick.count(Quick.lines(text).reduce(0) { $0 + Quick.width($1) })]))
                 Spacer()
-                Button("全部清空") { model.memoText = ""; model.app.saveMemo([], draft: "") }.disabled(model.app.memoSaving != nil)
-                Button("放弃修改") { model.memoText = nil; model.memoNote = ""; model.app.render() }.disabled(model.memoText == nil)
-                Button("保存") { model.app.saveMemo(Quick.lines(text), draft: text) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(model.app.memoSaving != nil)
+                Button(tr("全部清空")) { model.memoText = ""; model.app.saveMemo([], draft: "") }.disabled(model.app.memoSaving != nil)
+                Button(tr("放弃修改")) { model.memoText = nil; model.memoNote = ""; model.app.render() }.disabled(model.memoText == nil)
+                Button(tr("保存")) { model.app.saveMemo(Quick.lines(text), draft: text) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(model.app.memoSaving != nil)
             }
             if !model.memoNote.isEmpty { caption(model.memoNote) }
-        } header: { Text("小本子") } footer: { caption("这里的话存在本机，启用后会随新对话发给你选的那家模型。别写密码。改了从下次新对话起生效。") }
+        } header: { Text(tr("小本子")) } footer: { caption(tr("这里的话存在本机，启用后会随新对话发给你选的那家模型。别写密码。改了从下次新对话起生效。")) }
     }
 
     @ViewBuilder var experience: some View {
         Section {
-            Picker("桌面形象", selection: Binding(get: { model.app.look }, set: { model.app.setLook($0) })) {
-                Text("蓝铃（默认）").tag("bluebell")
-                Text("极简胶囊").tag("capsule")
+            Picker(tr("桌面形象"), selection: Binding(get: { model.app.look }, set: { model.app.setLook($0) })) {
+                Text(tr("蓝铃（默认）")).tag("bluebell")
+                Text(tr("极简胶囊")).tag("capsule")
                 ForEach(model.skins, id: \.self) { Text($0[1]).tag("skin:" + $0[0]) }
             }
-            Picker("主题", selection: Binding(get: { Theme.value }, set: { model.app.setTheme($0) })) {
+            Picker(tr("主题"), selection: Binding(get: { Theme.value }, set: { model.app.setTheme($0) })) {
                 ForEach(Theme.choices, id: \.0) { Text($0.1).tag($0.0) }
             }.pickerStyle(.segmented)
-            Picker("桌宠大小", selection: Binding(get: { model.app.petSize }, set: { model.app.petSize = $0 })) {
-                Text("小").tag("small"); Text("标准").tag("standard"); Text("大").tag("large")
+            Picker(tr("桌宠大小"), selection: Binding(get: { model.app.petSize }, set: { model.app.petSize = $0 })) {
+                Text(tr("小")).tag("small"); Text(tr("标准")).tag("standard"); Text(tr("大")).tag("large")
             }.pickerStyle(.segmented)
-            if model.app.look == "capsule" { caption("现在是极简胶囊，换回蓝铃或皮肤后按这个大小显示") }
-            Picker("悬浮条大小", selection: Binding(get: { model.app.barSize }, set: { model.app.barSize = $0 })) {
-                Text("紧凑").tag("compact"); Text("标准").tag("standard"); Text("宽大").tag("large")
+            if model.app.look == "capsule" { caption(tr("现在是极简胶囊，换回蓝铃或皮肤后按这个大小显示")) }
+            Picker(tr("悬浮条大小"), selection: Binding(get: { model.app.barSize }, set: { model.app.barSize = $0 })) {
+                Text(tr("紧凑")).tag("compact"); Text(tr("标准")).tag("standard"); Text(tr("宽大")).tag("large")
             }.pickerStyle(.segmented)
-            toggle("动起来", "关掉只留静止的一帧；锁屏、低电量、减少动态效果和被挡住时也会自动停下", Binding(get: { model.app.motion }, set: { model.app.motion = $0 }))
+            toggle(tr("动起来"), tr("关掉只留静止的一帧；锁屏、低电量、减少动态效果和被挡住时也会自动停下"), Binding(get: { model.app.motion }, set: { model.app.motion = $0 }))
             if let m = model.app.lookDir(model.app.look).flatMap(Skin.manifest) {
-                caption("来源：\(m["author"] as? String ?? "未提供")　许可：\(m["license"] as? String ?? "未提供")")
+                caption(tr("来源：{作者}　许可：{许可}", ["作者": m["author"] as? String ?? tr("未提供"), "许可": m["license"] as? String ?? tr("未提供")]))
             }
             HStack {
                 caption(model.skinNote)
                 Spacer()
-                if model.app.look.hasPrefix("skin:") { Button("删除这个皮肤") { model.app.dropSkin() } }
-                Button("导入皮肤文件夹…") { model.app.importSkin() }
+                if model.app.look.hasPrefix("skin:") { Button(tr("删除这个皮肤")) { model.app.dropSkin() } }
+                Button(tr("导入皮肤文件夹…")) { model.app.importSkin() }
             }
-        } header: { Text("外观") } footer: { caption("主题选跟随系统时，Mac 换浅色或深色，小窗和设置页立刻跟着变。蓝铃住在桌面上，点它打字，右键是菜单；输入条和回复贴着它弹出。可导入含 skin.json、社区 pet.json 或一张 PNG 的文件夹，只读图片，不运行任何东西。") }
+        } header: { Text(tr("外观")) } footer: { caption(tr("主题选跟随系统时，Mac 换浅色或深色，小窗和设置页立刻跟着变。蓝铃住在桌面上，点它打字，右键是菜单；输入条和回复贴着它弹出。可导入含 skin.json、社区 pet.json 或一张 PNG 的文件夹，只读图片，不运行任何东西。")) }
         Section {
-            toggle("操作时显示蓝框和指针动画", "操作软件时窗口边缘亮起蓝框、指针飞到要点的地方，一眼看清它在点哪；关掉后只静态标出位置，会略快一点", Binding(get: { model.app.animations ?? true },
+            toggle(tr("操作时显示蓝框和指针动画"), tr("操作软件时窗口边缘亮起蓝框、指针飞到要点的地方，一眼看清它在点哪；关掉后只静态标出位置，会略快一点"), Binding(get: { model.app.animations ?? true },
                 set: { model.app.emit($0 ? "animations-on" : "animations-off") })).disabled(model.app.animations == nil)
-            toggle("默认展开实时操作与代码抽屉", "任务进行时在小窗下方显示每一步和正在执行的代码", Binding(get: { model.app.traceOn },
+            toggle(tr("默认展开实时操作与代码抽屉"), tr("任务进行时在小窗下方显示每一步和正在执行的代码"), Binding(get: { model.app.traceOn },
                 set: { if $0 != model.app.traceOn { model.app.toggleTrace() } }))
-            toggle("没有麦克风时提示改用打字", "找不到可用麦克风时在小窗里提示一句", $noMicHint)
+            toggle(tr("没有麦克风时提示改用打字"), tr("找不到可用麦克风时在小窗里提示一句"), $noMicHint)
         }
         Section {
-            Picker("思考等级", selection: Binding(get: { model.host["thinking"] as? String ?? "low" },
+            Picker(tr("思考等级"), selection: Binding(get: { model.host["thinking"] as? String ?? "low" },
                 set: { model.app.emit("thinking", text: $0) })) {
                 ForEach(levels, id: \.0) { Text($0.1).tag($0.0) }
             }.pickerStyle(.segmented).disabled(model.host.isEmpty)
-        } footer: { caption("默认是低，复杂任务更容易做完；" + (levels.contains { $0.0 == "off" } ? "只做简单小事、想更快，可以选关闭。" : "这家的模型关不掉思考。") + "切换会开启新对话。") }
+        } footer: { caption(tr("默认是低，复杂任务更容易做完；") + (levels.contains { $0.0 == "off" } ? tr("只做简单小事、想更快，可以选关闭。") : tr("这家的模型关不掉思考。")) + tr("切换会开启新对话。")) }
         Section {
             HStack {
-                VStack(alignment: .leading, spacing: 2) { Text("办公文档直编（Word / Excel / PPT）"); caption(model.officeLine) }
+                VStack(alignment: .leading, spacing: 2) { Text(tr("办公文档直编（Word / Excel / PPT）")); caption(model.officeLine) }
                 Spacer()
-                if let job = model.officeJob { Button("取消") { job.terminate() } }
-                else if model.officeMB != nil { Button("卸载") { model.office("uninstall") } }
-                else { Button("一键安装") { model.office("install") }.buttonStyle(.borderedProminent).tint(whaleBlue) }
+                if let job = model.officeJob { Button(tr("取消")) { job.terminate() } }
+                else if model.officeMB != nil { Button(tr("卸载")) { model.office("uninstall") } }
+                else { Button(tr("一键安装")) { model.office("install") }.buttonStyle(.borderedProminent).tint(whaleBlue) }
             }
-        } header: { Text("可选扩展") } footer: { caption("装好后，你点名的 Word、表格和演示文稿可以直接在文件里批量修改，一次改完更准。下载约 40 MB，占用约 120 MB，只放在它自己的文件夹里，不碰系统 Python，随时可卸载；装好或卸载后自动重启后台生效。") }
+        } header: { Text(tr("可选扩展")) } footer: { caption(tr("装好后，你点名的 Word、表格和演示文稿可以直接在文件里批量修改，一次改完更准。下载约 40 MB，占用约 120 MB，只放在它自己的文件夹里，不碰系统 Python，随时可卸载；装好或卸载后自动重启后台生效。")) }
     }
 
     // Only the levels the model in use has; an older host names none and has all four.
     var levels: [(String, String)] {
         let has = model.host["levels"] as? [String] ?? []
-        return [("off", "关闭"), ("low", "低"), ("medium", "中"), ("high", "高")].filter { has.isEmpty || has.contains($0.0) }
+        return [("off", tr("关闭")), ("low", tr("低")), ("medium", tr("中")), ("high", tr("高"))].filter { has.isEmpty || has.contains($0.0) }
     }
 
     // The plugin's own panel, or an app outside an Applications folder: a look at the release page only.
     var manualUpdate: some View {
         HStack {
-            caption(model.update.isEmpty ? "只在点按钮时查询 GitHub 发布页，不自动联网。" : model.update)
+            caption(model.update.isEmpty ? tr("只在点按钮时查询 GitHub 发布页，不自动联网。") : model.update)
             Spacer()
-            if let url = model.release { Button("前往下载新版") { NSWorkspace.shared.open(url) }.buttonStyle(.borderedProminent).tint(whaleBlue) }
-            Button("检查更新") { model.checkUpdate() }.disabled(model.update == "正在检查…")
+            if let url = model.release { Button(tr("前往下载新版")) { NSWorkspace.shared.open(url) }.buttonStyle(.borderedProminent).tint(whaleBlue) }
+            Button(tr("检查更新")) { model.checkUpdate() }.disabled(model.checking)
         }
     }
 
     @ViewBuilder var about: some View {
         Section {
-            LabeledContent("版本", value: model.version)
+            LabeledContent(tr("版本"), value: model.version)
             if let plugin = model.stalePlugin {
-                Label("后台插件版本（\(plugin)）与小窗不一致，请退出后重新打开 Deepfall 完成升级", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Label(tr("后台插件版本（{版本}）与小窗不一致，请退出后重新打开 Deepfall 完成升级", ["版本": plugin]), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             }
-            ForEach(model.rows, id: \.0) { row in
-                LabeledContent(row.0) { HStack(spacing: 6) { dot(row.1); Text(Settings.state(row)).foregroundStyle(.secondary) } }
+            ForEach(model.rows, id: \.name) { row in
+                LabeledContent(row.name) { HStack(spacing: 6) { dot(row.on); Text(Settings.state(row)).foregroundStyle(.secondary) } }
             }
             HStack {
                 Spacer()
-                Button(copied ? "已复制" : "复制诊断信息") {
+                Button(copied ? tr("已复制") : tr("复制诊断信息")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.diagnostics, forType: .string)
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
                 }
             }
-        } footer: { caption("诊断信息只含版本、架构和运行状态，不含密钥、用户名或文件路径。") }
+        } footer: { caption(tr("诊断信息只含版本、架构和运行状态，不含密钥、用户名或文件路径。")) }
         Section {
             #if DEEPFALL_SPARKLE
             if let updates = model.app.updates { AutoUpdateRows(updates: updates) } else { manualUpdate }
             #else
             manualUpdate
             #endif
-        } header: { Text("更新") }
+        } header: { Text(tr("更新")) }
         Section {
             HStack {
-                caption(model.busy.isEmpty ? "停后台、移登录项、删 Deepfall 数据和专用钥匙串条目，再把应用移到废纸篓。" : model.busy)
+                caption(model.busy.isEmpty ? tr("停后台、移登录项、删 Deepfall 数据和专用钥匙串条目，再把应用移到废纸篓。") : model.busy)
                 Spacer()
-                Button("一键完全卸载…", role: .destructive) { confirming = true }
+                Button(tr("一键完全卸载…"), role: .destructive) { confirming = true }
             }
-        } header: { Text("卸载") }
+        } header: { Text(tr("卸载")) }
     }
 }
 
@@ -627,25 +670,27 @@ struct SettingsView: View {
 // when a window closes, which keeps its views.
 struct KeyField: View {
     let setup: Setup, vendor: Setup.Vendor, prompt: String
+    var button = tr("验证并保存"), done: () -> Void = {}
     @State private var text = ""
     var body: some View {
-        SecureField("", text: $text, prompt: Text(prompt)).labelsHidden()
-            .textFieldStyle(.roundedBorder).onSubmit { setup.verify(text, vendor) }
+        // An invite code is short and typed by hand, so it can be read back.
+        Group { if vendor.id == "trial" { TextField("", text: $text, prompt: Text(prompt)) } else { SecureField("", text: $text, prompt: Text(prompt)) } }.labelsHidden()
+            .textFieldStyle(.roundedBorder).onSubmit { setup.verify(text, vendor, then: done) }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in text = "" }
-        Button("验证并保存") { setup.verify(text, vendor) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
+        Button(button) { setup.verify(text, vendor, then: done) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
     }
 }
 struct KimiSide: View {
     @ObservedObject var setup: Setup
     var body: some View {
-        Picker("会员来源", selection: $setup.abroad) { Text("国内（kimi.com）").tag(false); Text("海外（kimi.ai）").tag(true) }.pickerStyle(.segmented)
+        Picker(tr("会员来源"), selection: $setup.abroad) { Text(tr("国内（kimi.com）")).tag(false); Text(tr("海外（kimi.ai）")).tag(true) }.pickerStyle(.segmented)
     }
 }
 struct KeyLine: View {
     let key: Setup.Key, company: String, saved: String
     var body: some View {
         switch key {
-        case .checking: Label("正在向 \(company) 免费验证…", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
+        case .checking: Label(company.isEmpty ? tr("正在核对邀请码…") : tr("正在向 {公司} 免费验证…", ["公司": company]), systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
         case .saved: Label(saved, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
         case .rejected(let why): Label(why, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
         case .none: EmptyView()
@@ -667,14 +712,14 @@ struct AutoUpdateRows: View {
         Toggle(isOn: Binding(get: { updates.updater.automaticallyChecksForUpdates },
                              set: { updates.updater.automaticallyChecksForUpdates = $0; updates.objectWillChange.send() })) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("启动时自动检查更新")
-                Text("打开 Deepfall 时自动帮你看看有没有新版，之后每 12 小时再看一次，随时能关").font(.caption).foregroundStyle(.secondary)
+                Text(tr("启动时自动检查更新"))
+                Text(tr("打开 Deepfall 时自动帮你看看有没有新版，之后每 12 小时再看一次，随时能关")).font(.caption).foregroundStyle(.secondary)
             }
         }
         HStack {
-            Text("有新版会弹窗问你，点一次「安装更新」就好；手上有活会等做完再升级。").font(.caption).foregroundStyle(.secondary)
+            Text(tr("有新版会弹窗问你，点一次「安装更新」就好；手上有活会等做完再升级。")).font(.caption).foregroundStyle(.secondary)
             Spacer()
-            Button("检查更新") { updates.checkNow() }.disabled(!updates.canCheck)
+            Button(tr("检查更新")) { updates.checkNow() }.disabled(!updates.canCheck)
         }
     }
 }

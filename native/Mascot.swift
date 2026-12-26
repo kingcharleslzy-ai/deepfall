@@ -42,14 +42,14 @@ struct Skin {
     static func file(_ dir: URL, _ path: String) throws -> URL {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard !path.hasPrefix("/"), !parts.contains(where: { ["", ".", ".."].contains($0) }),
-              ["png", "apng", "webp", "gif"].contains((path as NSString).pathExtension.lowercased()) else { throw Refusal("「\(path)」不是这个文件夹里的图片") }
+              ["png", "apng", "webp", "gif"].contains((path as NSString).pathExtension.lowercased()) else { throw Refusal(tr("「{文件}」不是这个文件夹里的图片", ["文件": path])) }
         var url = dir, attrs: [FileAttributeKey: Any] = [:]
         for p in parts {
             url.appendPathComponent(p)
             attrs = (try? FileManager.default.attributesOfItem(atPath: url.path)) ?? [:]
-            guard attrs[.type] as? FileAttributeType != .typeSymbolicLink else { throw Refusal("「\(path)」经过链接，不导入") }
+            guard attrs[.type] as? FileAttributeType != .typeSymbolicLink else { throw Refusal(tr("「{文件}」经过链接，不导入", ["文件": path])) }
         }
-        guard attrs[.type] as? FileAttributeType == .typeRegular, (attrs[.size] as? Int ?? .max) <= 8 << 20 else { throw Refusal("「\(path)」不存在或超过 8 MB") }
+        guard attrs[.type] as? FileAttributeType == .typeRegular, (attrs[.size] as? Int ?? .max) <= 8 << 20 else { throw Refusal(tr("「{文件}」不存在或超过 8 MB", ["文件": path])) }
         return url
     }
 
@@ -61,17 +61,17 @@ struct Skin {
               ["public.png", "org.webmproject.webp", "com.compuserve.gif"].contains(type),
               let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0
-        else { throw Refusal("「\(path)」不是可读的 PNG、WebP 或 GIF") }
+        else { throw Refusal(tr("「{文件}」不是可读的 PNG、WebP 或 GIF", ["文件": path])) }
         let frames = CGImageSourceGetCount(src), columns = s["columns"] as? Int ?? 0
         if columns > 0 {
             let count = s["count"] as? Int ?? columns
             let ms = s["ms"] as? [Int] ?? Array(repeating: s["ms"] as? Int ?? 100, count: max(0, count))
-            guard frames == 1, w <= 2048, h <= 2048, (1...240).contains(count), ms.count == count else { throw Refusal("「\(path)」的网格帧数不对") }
+            guard frames == 1, w <= 2048, h <= 2048, (1...240).contains(count), ms.count == count else { throw Refusal(tr("「{文件}」的网格帧数不对", ["文件": path])) }
             let rows = (count + columns - 1) / columns, cw = w / columns, ch = h / rows
-            guard (1...512).contains(cw), (1...512).contains(ch) else { throw Refusal("「\(path)」的网格格子超过 512×512") }
+            guard (1...512).contains(cw), (1...512).contains(ch) else { throw Refusal(tr("「{文件}」的网格格子超过 512×512", ["文件": path])) }
             return Clip(url: url, columns: columns, delays: ms.map { max(Double($0), 40) / 1000 }, cell: CGSize(width: cw, height: ch))
         }
-        guard w <= 512, h <= 512, (1...240).contains(frames) else { throw Refusal("「\(path)」超过 512×512 或 240 帧") }
+        guard w <= 512, h <= 512, (1...240).contains(frames) else { throw Refusal(tr("「{文件}」超过 512×512 或 240 帧", ["文件": path])) }
         return Clip(url: url, columns: 0, delays: (0..<frames).map { delay(src, $0) }, cell: CGSize(width: w, height: h))
     }
 
@@ -187,6 +187,7 @@ final class Mascot {
     // Its edges, the bar beside it, its head and a rub all go by the size it has; the pull to an edge grows with it.
     var zoom: CGFloat = 1 { didSet { if zoom != oldValue, skin != nil { fit(); moved() } } }
 
+    func name() { view.setAccessibilityLabel(tr("Deepfall 桌宠，点一下输入指令")) }
     init(_ dir: URL) {
         self.dir = dir
         win.level = .floating
@@ -205,7 +206,7 @@ final class Mascot {
         view.layer?.addSublayer(pic)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.button)
-        view.setAccessibilityLabel("Deepfall 桌宠，点一下输入指令")
+        name()
         view.click = { [weak self] in self?.poke(hard: true); self?.clicked() }
         // Picked up, its legs kick until it is put down.
         view.drag = { [weak self] in
@@ -628,7 +629,7 @@ extension Mascot {
         ((try? FileManager.default.contentsOfDirectory(atPath: shelf.path)) ?? []).sorted().compactMap { id in
             if id.hasPrefix(".staging-") { if importing == nil { try? FileManager.default.removeItem(at: shelf.appendingPathComponent(id)) }; return nil }
             guard !id.hasPrefix("."), let m = Skin.manifest(shelf.appendingPathComponent(id)) else { return nil }
-            return [id, m["name"] as? String ?? id, m["author"] as? String ?? "未提供", m["license"] as? String ?? "未提供"]
+            return [id, m["name"] as? String ?? id, m["author"] as? String ?? tr("未提供"), m["license"] as? String ?? tr("未提供")]
         }
     }
     static func install(_ src: URL, done: @escaping (Result<String, Error>) -> Void) {
@@ -645,7 +646,7 @@ extension Mascot {
                 }
                 try? FileManager.default.removeItem(at: stage)
                 if importing == token { importing = nil }
-                done(result.flatMap { _ in .failure(Refusal("导入被取消了")) })
+                done(result.flatMap { _ in .failure(Refusal(tr("导入被取消了"))) })
             }
         }
     }
@@ -653,13 +654,13 @@ extension Mascot {
     static func convert(_ src: URL, into stage: URL) throws {
         var manifest: [String: Any], states = [String: Any]()
         if let m = Skin.manifest(src) {
-            guard let named = m["states"] as? [String: [String: Any]] else { throw Refusal("skin.json 里没有 states") }
+            guard let named = m["states"] as? [String: [String: Any]] else { throw Refusal(tr("skin.json 里没有 states")) }
             var bytes = 0
             for act in Skin.acts {
                 guard let s = named[act], let file = s["file"] as? String else { continue }
                 let clip = try Skin.clip(src, file, s), name = act + "." + clip.url.pathExtension.lowercased()
                 bytes += (try? clip.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                guard bytes <= 24 << 20 else { throw Refusal("图片合计超过 24 MB") }
+                guard bytes <= 24 << 20 else { throw Refusal(tr("图片合计超过 24 MB")) }
                 try FileManager.default.copyItem(at: clip.url, to: stage.appendingPathComponent(name))
                 states[act] = s.filter { ["columns", "count", "ms"].contains($0.key) }.merging(["file": name]) { $1 }
             }
@@ -670,21 +671,21 @@ extension Mascot {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   p[kCGImagePropertyPixelWidth] as? Int == 1536, p[kCGImagePropertyPixelHeight] as? Int == tall,
-                  let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Refusal("pet.json 第 \(version) 版的图集应为 1536×\(tall)") }
+                  let sheet = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw Refusal(tr("pet.json 第 {版本} 版的图集应为 1536×{高}", ["版本": version, "高": tall])) }
             // Rows and frame times of the classic atlas (192 × 208 cells): idle, jumping, waiting, running, review.
             for (act, row, ms) in [("idle", 0, [280, 110, 110, 140, 140, 320]), ("done", 4, [140, 140, 140, 140, 280]), ("wait", 6, [150, 150, 150, 150, 150, 260]),
                                    ("working", 7, [120, 120, 120, 120, 120, 220]), ("thinking", 8, [150, 150, 150, 150, 150, 280])] {
                 guard let strip = sheet.cropping(to: CGRect(x: 0, y: row * 208, width: 192 * ms.count, height: 208)),
                       let out = CGImageDestinationCreateWithURL(stage.appendingPathComponent(act + ".png") as CFURL, "public.png" as CFString, 1, nil)
-                else { throw Refusal("切图失败") }
+                else { throw Refusal(tr("切图失败")) }
                 CGImageDestinationAddImage(out, strip, nil)
-                guard CGImageDestinationFinalize(out) else { throw Refusal("切图失败") }
+                guard CGImageDestinationFinalize(out) else { throw Refusal(tr("切图失败")) }
                 states[act] = ["file": act + ".png", "columns": ms.count, "count": ms.count, "ms": ms]
             }
             manifest = ["name": pet["displayName"] as? String ?? src.lastPathComponent, "scale": 1.625]
         } else {
             let pngs = ((try? FileManager.default.contentsOfDirectory(atPath: src.path)) ?? []).filter { !$0.hasPrefix(".") && $0.lowercased().hasSuffix(".png") }
-            guard pngs.count == 1 else { throw Refusal("文件夹里没有 skin.json、pet.json，也不是只有一张 PNG") }
+            guard pngs.count == 1 else { throw Refusal(tr("文件夹里没有 skin.json、pet.json，也不是只有一张 PNG")) }
             _ = try Skin.clip(src, pngs[0], [:])
             try FileManager.default.copyItem(at: src.appendingPathComponent(pngs[0]), to: stage.appendingPathComponent("idle.png"))
             states["idle"] = ["file": "idle.png"]
@@ -693,6 +694,6 @@ extension Mascot {
         manifest["format"] = "deepfall-skin/1"
         manifest["states"] = states
         try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys]).write(to: stage.appendingPathComponent("skin.json"))
-        guard Skin(stage) != nil else { throw Refusal("缺少能播放的 idle 动作") }
+        guard Skin(stage) != nil else { throw Refusal(tr("缺少能播放的 idle 动作")) }
     }
 }

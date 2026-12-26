@@ -5,10 +5,13 @@ import SwiftUI
 // First-run onboarding. The flow (a pure state machine with resume and fixed
 // gates), the step pills, the bottom bar and the permission rows follow
 // Freefall's OnboardingFlow and OnboardingView (MIT, third-party/LICENSE.Freefall).
-enum Card: Int, CaseIterable, Comparable {
-    case welcome, account, permissions, hotkey, office, trial
-    static func < (a: Card, b: Card) -> Bool { a.rawValue < b.rawValue }
-    var label: String { ["欢迎", "连接", "权限", "唤醒", "办公", "试跑"][rawValue] }
+// The number is what is saved, so each keeps the one it had when a card was added: the invite is the seventh and shows second.
+enum Card: Int, Comparable {
+    case welcome, account, permissions, hotkey, office, trial, invite
+    static let shown: [Card] = [.welcome] + (Setup.invites ? [.invite] : []) + [.account, .permissions, .hotkey, .office, .trial]
+    var place: Int { Card.shown.firstIndex(of: self) ?? 0 }
+    static func < (a: Card, b: Card) -> Bool { a.place < b.place }
+    var label: String { [tr("欢迎"), tr("连接"), tr("权限"), tr("唤醒"), tr("办公"), tr("试跑"), tr("邀请码")][rawValue] }
 }
 
 enum OnboardingFlow {
@@ -19,7 +22,7 @@ enum OnboardingFlow {
     // Back to the card the user left. Permissions and later need the host, so
     // without it (first install, or the host is gone) resume at the account card.
     static func resume(bridged: Bool) -> Card {
-        let saved = Card(rawValue: UserDefaults.standard.integer(forKey: "onboarding.card")) ?? .welcome
+        let left = Card(rawValue: UserDefaults.standard.integer(forKey: "onboarding.card")) ?? .welcome, saved = Card.shown.contains(left) ? left : .account
         return bridged ? saved : min(saved, .account)
     }
     static func save(_ card: Card) { UserDefaults.standard.set(card.rawValue, forKey: "onboarding.card") }
@@ -28,10 +31,10 @@ enum OnboardingFlow {
     static func gate(_ card: Card, _ s: Setup) -> String? {
         switch card {
         case .account:
-            if s.chosen == nil { return "先连上一家模型" }
-            if case .failed = s.install { return "后台没装好，点“重试”" }
-            return s.install == .done ? nil : "后台还在安装，请稍候"
-        case .permissions: return s.accessibility && s.screenRecording ? nil : "先开启辅助功能和屏幕录制"
+            if s.chosen == nil { return tr("先连上一家模型") }
+            if case .failed = s.install { return tr("后台没装好，点“重试”") }
+            return s.install == .done ? nil : tr("后台还在安装，请稍候")
+        case .permissions: return s.accessibility && s.screenRecording ? nil : tr("先开启辅助功能和屏幕录制")
         default: return nil
         }
     }
@@ -74,23 +77,26 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
         // Kept for the host about to start; a running one hears it now.
         if card == .account, let v = setup.chosen { setup.pick(v.id) }
         switch card {
-        case .welcome: setup.startInstall(); card = .account
+        case .welcome: setup.startInstall(); card = Card.shown[1]
+        case .invite: setup.startInstall(); card = .account; settled()
         case .account where !setup.registered:
             // Writing the login item starts (or restarts) the host, which opens
             // its own panel; that instance resumes on the permission card.
-            busy = "正在启动后台…"
+            busy = tr("正在启动后台…")
             OnboardingFlow.save(.permissions)
             setup.activate { [weak self] ok in
                 guard let self else { return }
-                if !ok { self.busy = ""; OnboardingFlow.save(.account); self.setup.install = .failed("后台没有启动成功，请重试。"); return }
+                if !ok { self.busy = ""; OnboardingFlow.save(.account); self.setup.install = .failed(tr("后台没有启动成功，请重试。")); return }
                 if self.setup.bridged { return }
                 self.handoff(20)
             }
         case .trial: finish()
-        default: card = Card(rawValue: card.rawValue + 1)!
+        default: card = Card.shown[card.place + 1]
         }
     }
-    func back() { if card > .welcome, busy.isEmpty { card = Card(rawValue: card.rawValue - 1)! } }
+    func back() { if card > .welcome, busy.isEmpty { card = Card.shown[card.place - 1] } }
+    // With a pass the account card asks for nothing and goes on by itself once the background is in.
+    func settled() { if card == .account, setup.trialing, setup.install == .done { next() } }
     // The first-run instance leaves once the host's panel is up, so the window hands over without a gap.
     private func handoff(_ tries: Int) {
         let me = ProcessInfo.processInfo.processIdentifier
@@ -98,7 +104,7 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
             NSApp.terminate(nil); return
         }
         // No panel within 20 s: the window stays and says so, with Retry, instead of vanishing.
-        if tries == 0 { busy = ""; OnboardingFlow.save(.account); setup.install = .failed("后台没有启动成功，点“重试”再来一次。"); return }
+        if tries == 0 { busy = ""; OnboardingFlow.save(.account); setup.install = .failed(tr("后台没有启动成功，点“重试”再来一次。")); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.handoff(tries - 1) }
     }
     func finish(_ prompt: String? = nil) {
@@ -151,11 +157,11 @@ final class Revive: NSObject, NSApplicationDelegate {
     private func ask() {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Deepfall 后台没有启动成功"
-        alert.informativeText = "可以再试一次；还不行就重新运行新手引导，它会把后台重新装好。也可以复制诊断信息发给我们。"
-        alert.addButton(withTitle: "重试")
-        alert.addButton(withTitle: "重新运行新手引导")
-        alert.addButton(withTitle: "复制诊断信息")
+        alert.messageText = tr("Deepfall 后台没有启动成功")
+        alert.informativeText = tr("可以再试一次；还不行就重新运行新手引导，它会把后台重新装好。也可以复制诊断信息发给我们。")
+        alert.addButton(withTitle: tr("重试"))
+        alert.addButton(withTitle: tr("重新运行新手引导"))
+        alert.addButton(withTitle: tr("复制诊断信息"))
         switch alert.runModal() {
         case .alertFirstButtonReturn: _ = Setup.wake(); left = 8
         case .alertSecondButtonReturn:
@@ -172,9 +178,10 @@ final class Revive: NSObject, NSApplicationDelegate {
     // Versions, switches and the background's own status lines; the home folder is written as ~.
     static func diagnosis() -> String {
         let info = Bundle.main.infoDictionary, os = ProcessInfo.processInfo.operatingSystemVersionString
-        let status = FileManager.default.isExecutableFile(atPath: Setup.tool) ? Settings.output(Setup.tool, ["status"]) : "后台插件不存在\n"
-        return ("Deepfall \(info?["CFBundleShortVersionString"] as? String ?? "") (\(Setup.ownBuild))，后台插件构建 \(Setup.pluginBuild)\n"
-            + "macOS \(os)\n登录项：\(Setup.agent.isEmpty ? "没有" : Setup.loginDisabled ? "已关闭" : "已打开")\n" + status)
+        let status = FileManager.default.isExecutableFile(atPath: Setup.tool) ? Settings.output(Setup.tool, ["status"]) : tr("后台插件不存在") + "\n"
+        let login = Setup.agent.isEmpty ? tr("没有") : Setup.loginDisabled ? tr("已关闭") : tr("已打开")
+        return (tr("Deepfall {版本} ({构建})，后台插件构建 {插件构建}", ["版本": info?["CFBundleShortVersionString"] ?? "", "构建": Setup.ownBuild, "插件构建": Setup.pluginBuild])
+            + "\nmacOS \(os)\n" + tr("登录项：{状态}", ["状态": login]) + "\n" + status)
             .replacingOccurrences(of: NSHomeDirectory(), with: "~")
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { onboarding != nil }
@@ -198,7 +205,7 @@ final class Upgrade: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let setup = Setup(bridged: false)
     lazy var window: NSWindow = {
         let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        w.title = "升级 Deepfall"
+        w.title = tr("升级 Deepfall")
         w.isReleasedWhenClosed = false
         w.delegate = self
         w.contentViewController = NSHostingController(rootView: UpgradeView(setup: setup, retry: { [weak self] in self?.start() }))
@@ -217,7 +224,7 @@ final class Upgrade: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // The login item keeps its account, custom keychain item name included.
         setup.keepAccount = true
         // Failed at this build before: opened by hand, it offers a retry instead of running again.
-        if UserDefaults.standard.integer(forKey: "upgrade.failed") == Setup.ownBuild { setup.install = .failed("上次没有成功，可点「重试」再试一次。") }
+        if UserDefaults.standard.integer(forKey: "upgrade.failed") == Setup.ownBuild { setup.install = .failed(tr("上次没有成功，可点「重试」再试一次。")) }
         else { start() }
     }
     private func tick() {
@@ -229,7 +236,7 @@ final class Upgrade: NSObject, NSApplicationDelegate, NSWindowDelegate {
             Upgrade.trashOlder()
             exit(0)
         }
-        if left > 0 { waiting = left - 1 } else { fail("新版后台没有及时回应。") }
+        if left > 0 { waiting = left - 1 } else { fail(tr("新版后台没有及时回应。")) }
     }
     // Rewriting the login item keeps its switch (bin/deepfall install). None before the first
     // attempt, kept for a retry, counts as off: it is written for the new plugin, then kept off.
@@ -239,13 +246,13 @@ final class Upgrade: NSObject, NSApplicationDelegate, NSWindowDelegate {
         waiting = nil
         setup.install = .idle
         if NSRunningApplication.runningApplications(withBundleIdentifier: "app.deepfall.panel").contains(where: { $0.processIdentifier != me }) {
-            setup.step = "检测到 Deepfall 新版本：请先确认没有正在执行的任务，从菜单栏退出旧版 Deepfall，退出后自动继续升级。"
+            setup.step = tr("检测到 Deepfall 新版本：请先确认没有正在执行的任务，从菜单栏退出旧版 Deepfall，退出后自动继续升级。")
             return
         }
         // Marked before the plugin is touched: until the new panel reports, opening this app recovers.
         UserDefaults.standard.set(Setup.ownBuild, forKey: "upgrade.to")
         setup.installed = { [weak self] ok in
-            guard ok, Setup.pluginBuild == Setup.ownBuild else { self?.fail(ok ? "安装后的后台插件版本仍不一致。" : nil); return }
+            guard ok, Setup.pluginBuild == Setup.ownBuild else { self?.fail(ok ? tr("安装后的后台插件版本仍不一致。") : nil); return }
             self?.restart()
         }
         // The plugin of this build is already in place (an earlier try): restart the background only,
@@ -254,12 +261,12 @@ final class Upgrade: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     private func restart() {
         let disabled = self.disabled
-        setup.step = "正在重新启动后台…"
+        setup.step = tr("正在重新启动后台…")
         setup.activate { [weak self] ok in
             guard let self else { return }
-            if !ok { return self.fail("后台没有重启成功。") }
+            if !ok { return self.fail(tr("后台没有重启成功。")) }
             if disabled { Setup.run("/bin/launchctl", ["disable", Settings.job]) }
-            self.setup.step = "正在等新版小窗回应…"
+            self.setup.step = tr("正在等新版小窗回应…")
             self.waiting = 45
         }
     }
@@ -294,17 +301,17 @@ struct UpgradeView: View {
     let retry: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("升级到 Deepfall \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").font(.headline)
+            Text(tr("升级到 Deepfall {版本}", ["版本": Bundle.main.infoDictionary?["CFBundleShortVersionString"] ?? ""])).font(.headline)
             if case .failed(let why) = setup.install {
-                Label("升级没有完成：" + why, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(3)
+                Label(tr("升级没有完成：{原因}", ["原因": why]), systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(3)
                 HStack {
                     // Only an older plugin still in place keeps working after this window closes.
                     if (1..<Setup.ownBuild).contains(Setup.pluginBuild) {
-                        Text("关闭本窗口将继续使用旧版。").font(.caption).foregroundStyle(.secondary)
+                        Text(tr("关闭本窗口将继续使用旧版。")).font(.caption).foregroundStyle(.secondary)
                     } else {
-                        Link("重试不行就重新下载安装", destination: URL(string: "https://github.com/kingcharleslzy-ai/deepfall/releases/latest")!).font(.caption)
+                        Link(tr("重试不行就重新下载安装"), destination: URL(string: "https://github.com/kingcharleslzy-ai/deepfall/releases/latest")!).font(.caption)
                     }
-                    Spacer(); Button("重试", action: retry)
+                    Spacer(); Button(tr("重试"), action: retry)
                 }
             } else {
                 ProgressView(value: setup.progress)
@@ -317,7 +324,7 @@ struct UpgradeView: View {
 // The theme for every window: 跟随系统 (nil) by default, or light or dark. A color below carries both looks and
 // resolves when drawn; a layer's CGColor is fixed, so `paint` sets those again whenever the look changes.
 enum Theme {
-    static let choices = [("system", "跟随系统"), ("light", "浅色"), ("dark", "深色")]
+    static var choices: [(String, String)] { [("system", tr("跟随系统")), ("light", tr("浅色")), ("dark", tr("深色"))] }
     static var value: String { UserDefaults.standard.string(forKey: "theme") ?? "system" }
     static func appearance(_ v: String = value) -> NSAppearance? {
         v == "light" ? NSAppearance(named: .aqua) : v == "dark" ? NSAppearance(named: .darkAqua) : nil
@@ -338,13 +345,14 @@ let whaleBlue = Color(nsColor: brand), onBrand = Color(nsColor: tone(.black, .wh
 struct OnboardingView: View {
     @ObservedObject var flow: Onboarding
     @ObservedObject var setup: Setup
-    // The optional folder row: nil until clicked, then 授权中… and the tally. Never asked unless clicked.
-    @State private var folders: String?
+    // The optional folder row: how many of the three were granted, nil until clicked. Never asked unless clicked.
+    @State private var folders: Int?
+    @State private var granting = false
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                ForEach(Card.allCases, id: \.self) { c in
+                ForEach(Card.shown, id: \.self) { c in
                     HStack(spacing: 4) {
                         if c < flow.card { Image(systemName: "checkmark").font(.caption2.bold()) }
                         Text(c.label).font(.caption.weight(.medium))
@@ -358,6 +366,7 @@ struct OnboardingView: View {
             Group {
                 switch flow.card {
                 case .welcome: welcome
+                case .invite: invite
                 case .account: account
                 case .permissions: permissions
                 case .hotkey: hotkey
@@ -370,13 +379,15 @@ struct OnboardingView: View {
             Divider()
             HStack {
                 if flow.card > .welcome {
-                    Button("返回") { flow.back() }.keyboardShortcut(.cancelAction)
+                    Button(tr("返回")) { flow.back() }.keyboardShortcut(.cancelAction)
                 }
                 Spacer()
                 Text(flow.busy.isEmpty ? OnboardingFlow.gate(flow.card, setup) ?? instead : flow.busy)
                     .font(.callout).foregroundStyle(.secondary)
-                if flow.card < .office {
-                    Button(flow.card == .welcome ? "开始设置" : "继续") { flow.next() }
+                if flow.card == .invite, !setup.trialing {
+                    Button(tr("没有，用自己的 Key")) { flow.next() }.controlSize(.large)
+                } else if flow.card < .office {
+                    Button(flow.card == .welcome ? tr("开始设置") : tr("继续")) { flow.next() }
                         .keyboardShortcut(.defaultAction).controlSize(.large)
                         .disabled(OnboardingFlow.gate(flow.card, setup) != nil || !flow.busy.isEmpty)
                 }
@@ -384,6 +395,7 @@ struct OnboardingView: View {
             .padding(.horizontal, 24).padding(.vertical, 14)
         }
         .frame(width: Onboarding.size.width, height: Onboarding.size.height)
+        .onChange(of: setup.install) { flow.settled() }
     }
 
     // Going on from a company without a key says whose model gets the screenshots.
@@ -391,9 +403,9 @@ struct OnboardingView: View {
         guard flow.card == .account, let v = setup.chosen else { return "" }
         if v.id == setup.maker {
             guard !setup.saved.contains(setup.shown.id), let other = setup.otherSide(setup.shown) else { return "" }
-            return "\(setup.shown.side)的 Key 还没填，先用\(other.side)那把"
+            return tr("{来源一}的 Key 还没填，先用{来源二}那把", ["来源一": setup.shown.side, "来源二": other.side])
         }
-        return "\(setup.shown.name) 还没连上，先用 \(v.name)"
+        return tr("{模型一} 还没连上，先用 {模型二}", ["模型一": setup.shown.name, "模型二": v.name])
     }
     func title(_ text: String, _ sub: String) -> some View {
         VStack(spacing: 6) {
@@ -409,13 +421,13 @@ struct OnboardingView: View {
                     Image(nsImage: img).resizable().scaledToFit()
                 } else { Image(systemName: "water.waves").resizable().scaledToFit().foregroundStyle(whaleBlue) }
             }.frame(width: 96, height: 96).padding(.top, 10)
-            title("Deepfall", "专为 DeepSeek 优化的开源版 macOS Skydive")
+            title("Deepfall", tr("专为 DeepSeek 优化的开源版 macOS Skydive"))
             VStack(alignment: .leading, spacing: 14) {
-                point("mic.and.signal.meter", "按快捷键说话，或者直接打字", "它替你操作眼前的应用，说错了随时改口。")
-                point("square.on.square.dashed", "独立隔离，不碰你的日常 DSH", "自带一套专用后台，会话、设置互不影响。")
-                point("hand.raised", "你接手它正用的应用，它就让开", "只在你操作它正在用的那个应用时才礼让，空闲几秒后接着做；要停就点小窗「停止」或说「停」。")
+                point("mic.and.signal.meter", tr("按快捷键说话，或者直接打字"), tr("它替你操作眼前的应用，说错了随时改口。"))
+                point("square.on.square.dashed", tr("独立隔离，不碰你的日常 DSH"), tr("自带一套专用后台，会话、设置互不影响。"))
+                point("hand.raised", tr("你接手它正用的应用，它就让开"), tr("只在你操作它正在用的那个应用时才礼让，空闲几秒后接着做；要停就点小窗「停止」或说「停」。"))
             }.frame(maxWidth: 420, alignment: .leading)
-            Text("截图和指令只发给你选的那家模型，其余都留在这台电脑上。").font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+            Text(tr("截图和指令只发给你选的那家模型，其余都留在这台电脑上。")).font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
         }
     }
     func point(_ icon: String, _ head: String, _ body: String) -> some View {
@@ -425,14 +437,30 @@ struct OnboardingView: View {
         }
     }
 
+    @ViewBuilder var invite: some View {
+        if let v = Setup.trial {
+            VStack(alignment: .leading, spacing: 14) {
+                title(tr("有邀请码吗？"), tr("有就填在这儿，直接用 GPT 6.2 Sol，不用自己申请 Key。")).frame(maxWidth: .infinity)
+                choice(selected: setup.trialing) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !setup.trialing { HStack { KeyField(setup: setup, vendor: v, prompt: tr("邀请码"), button: tr("开始试用")) } }
+                        KeyLine(key: setup.trialing ? .saved : setup.checks[v.id] ?? .none, company: "", saved: setup.welcomed)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(v.about).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                VendorLinks(vendor: v)
+            }
+        }
+    }
+
     var account: some View {
         let v = setup.shown, key = setup.key(v), own = v.id == "deepseek"
         return VStack(alignment: .leading, spacing: 14) {
-            title("连上模型", "Key 先免费验证一次，通过后才存进本机钥匙串。以后在设置里随时能换。").frame(maxWidth: .infinity)
-            if !setup.older {
+            title(tr("连上模型"), setup.trialing ? setup.welcomed : tr("Key 先免费验证一次，通过后才存进本机钥匙串。以后在设置里随时能换。")).frame(maxWidth: .infinity)
+            if !setup.older, !setup.trialing {
                 VStack(alignment: .leading, spacing: 8) {
-                    Picker("用哪家的模型", selection: Binding(get: { setup.maker }, set: { setup.pick($0) })) {
-                        ForEach(Setup.vendors.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
+                    Picker(tr("用哪家的模型"), selection: Binding(get: { setup.maker }, set: { setup.pick($0) })) {
+                        ForEach(Setup.own.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
                     }.pickerStyle(.segmented)
                     Text(v.about).font(.caption).foregroundStyle(.secondary)
                 }
@@ -441,42 +469,44 @@ struct OnboardingView: View {
                 choice(selected: setup.account == "daily") {
                     Image(systemName: "person.crop.circle.badge.checkmark").font(.title2).foregroundStyle(whaleBlue)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("本机已登录日常 DSH").font(.headline)
-                        Text("只检查是否已登录，不读取登录文件内容。").font(.caption).foregroundStyle(.secondary)
+                        Text(tr("本机已登录日常 DSH")).font(.headline)
+                        Text(tr("只检查是否已登录，不读取登录文件内容。")).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(setup.account == "daily" ? "已选用" : "一键复用日常 DSH 登录") {
+                    Button(setup.account == "daily" ? tr("已选用") : tr("一键复用日常 DSH 登录")) {
                         setup.account = "daily"
                         if case .rejected = key { setup.checks[v.id] = nil }
                     }
                         .disabled(setup.account == "daily")
                 }
             }
-            choice(selected: setup.saved.contains(v.id) && (!own || setup.account == "key")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(setup.saved.contains(v.id) ? "\(v.name) API Key 已存入钥匙串" : "使用 \(v.name) API Key").font(.headline)
-                        Spacer()
-                        VendorLinks(vendor: v)
+            if !setup.trialing {
+                choice(selected: setup.saved.contains(v.id) && (!own || setup.account == "key")) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(tr(setup.saved.contains(v.id) ? "{模型} API Key 已存入钥匙串" : "使用 {模型} API Key", ["模型": v.name])).font(.headline)
+                            Spacer()
+                            VendorLinks(vendor: v)
+                        }
+                        if v.maker == "kimi" { KimiSide(setup: setup) }
+                        HStack {
+                            KeyField(setup: setup, vendor: v, prompt: tr(setup.saved.contains(v.id) ? "如需更换，粘贴新的 Key（⌘V）" : "粘贴 {模型} 的 Key（⌘V）", ["模型": v.name])).id(v.id)
+                            if own, key == .saved && setup.account != "key" { Button(tr("改用它")) { setup.account = "key" } }
+                        }
+                        KeyLine(key: key, company: v.company, saved: tr("可以使用"))
                     }
-                    if v.maker == "kimi" { KimiSide(setup: setup) }
-                    HStack {
-                        KeyField(setup: setup, vendor: v, prompt: setup.saved.contains(v.id) ? "如需更换，粘贴新的 Key（⌘V）" : "粘贴 \(v.name) 的 Key（⌘V）").id(v.id)
-                        if own, key == .saved && setup.account != "key" { Button("改用它") { setup.account = "key" } }
-                    }
-                    KeyLine(key: key, company: v.company, saved: "可以使用")
                 }
             }
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 6) {
                 switch setup.install {
-                case .done: Label("后台运行环境已就绪", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .done: Label(tr("后台运行环境已就绪"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                 case .failed(let why):
                     HStack { Label(why, systemImage: "xmark.octagon.fill").foregroundStyle(.red).lineLimit(2); Spacer()
-                        Button("重试") { setup.install = .idle; setup.startInstall() } }
+                        Button(tr("重试")) { setup.install = .idle; setup.startInstall() } }
                 default:
                     ProgressView(value: setup.progress)
-                    Text(setup.install == .idle ? "点“开始设置”后在后台安装运行环境" : "后台安装：" + setup.stepLine)
+                    Text(setup.install == .idle ? tr("点“开始设置”后在后台安装运行环境") : tr("后台安装：{步骤}", ["步骤": setup.stepLine]))
                 }
             }.font(.callout).foregroundStyle(.secondary).padding(.bottom, 10)
         }
@@ -489,12 +519,12 @@ struct OnboardingView: View {
 
     var permissions: some View {
         let rows: [(String, String, String, Bool, String)] = [
-            ("accessibility", "辅助功能", "替你点按和输入。" + Setup.controlHint, setup.accessibility, "Privacy_Accessibility"),
-            ("rectangle.dashed.badge.record", "屏幕录制", "看清屏幕才知道点哪。在列表里打开 DSH Computer Use。", setup.screenRecording, "Privacy_ScreenCapture"),
-            ("mic", "麦克风", "听你说话，列表里是 Deepfall。只打字可以先跳过。", setup.microphone == .authorized, "Privacy_Microphone")]
+            ("accessibility", tr("辅助功能"), tr("替你点按和输入。") + Setup.controlHint, setup.accessibility, "Privacy_Accessibility"),
+            ("rectangle.dashed.badge.record", tr("屏幕录制"), tr("看清屏幕才知道点哪。在列表里打开 DSH Computer Use。"), setup.screenRecording, "Privacy_ScreenCapture"),
+            ("mic", tr("麦克风"), tr("听你说话，列表里是 Deepfall。只打字可以先跳过。"), setup.microphone == .authorized, "Privacy_Microphone")]
         let first = rows.firstIndex { !$0.3 }
         return VStack(spacing: 10) {
-            title("允许三项系统权限", "打开后这里会自动变绿，不用重启。")
+            title(tr("允许三项系统权限"), tr("打开后这里会自动变绿，不用重启。"))
             ForEach(rows.indices, id: \.self) { i in
                 let r = rows[i]
                 HStack(spacing: 12) {
@@ -506,11 +536,11 @@ struct OnboardingView: View {
                         if r.3, r.4 == "Privacy_ScreenCapture", let note = setup.frameNote { Text(note).font(.callout).foregroundStyle(.secondary) }
                     }
                     Spacer()
-                    if r.3 { Text("已允许").foregroundStyle(.green) }
+                    if r.3 { Text(tr("已允许")).foregroundStyle(.green) }
                     else if i == first {
-                        Button(r.4 == "Privacy_Microphone" && setup.microphone == .notDetermined ? "允许" : "去系统设置开启") { setup.open(r.4) }
-                            .buttonStyle(.borderedProminent).tint(whaleBlue).foregroundStyle(onBrand)
-                    } else { Button("未允许 · 打开") { setup.open(r.4) }.buttonStyle(.link) }
+                        Button(r.4 == "Privacy_Microphone" && setup.microphone == .notDetermined ? tr("允许") : tr("去系统设置开启")) { setup.open(r.4) }
+                            .buttonStyle(.borderedProminent).tint(whaleBlue)
+                    } else { Button(tr("未允许 · 打开")) { setup.open(r.4) }.buttonStyle(.link) }
                 }
                 .padding(.horizontal, 16).padding(.vertical, r.3 || i != first ? 10 : 16)
                 .background(RoundedRectangle(cornerRadius: 12).fill(r.3 ? Color.green.opacity(0.08) : Color.secondary.opacity(i == first ? 0.1 : 0.05)))
@@ -519,32 +549,32 @@ struct OnboardingView: View {
             HStack(spacing: 12) {
                 Image(systemName: "folder").font(.title2).foregroundStyle(Color.secondary).frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("桌面、文稿、下载文件夹（可选）").font(.headline)
-                    Text(folders.map { $0 == "授权中…" ? "系统会依次问三次，点允许就行。" : $0 } ?? "不点也能直接用，以后第一次用到时系统会各问一次。").font(.callout).foregroundStyle(.secondary)
+                    Text(tr("桌面、文稿、下载文件夹（可选）")).font(.headline)
+                    Text(granting ? tr("系统会依次问三次，点允许就行。") : folders.map { tr($0 == 3 ? "已授权 3/3" : "已授权 {数量}/3，未授的以后用到时系统会再问", ["数量": $0]) } ?? tr("不点也能直接用，以后第一次用到时系统会各问一次。")).font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(folders == "授权中…" ? "授权中…" : "顺手一次授权") { grantFolders() }.buttonStyle(.bordered).disabled(folders == "授权中…")
+                Button(granting ? tr("授权中…") : tr("顺手一次授权")) { grantFolders() }.buttonStyle(.bordered).disabled(granting)
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.05)))
-            Text("已允许 \(rows.filter { $0.3 }.count)/3").font(.callout).foregroundStyle(.secondary).padding(.top, 6)
+            Text(tr("已允许 {数量}/3", ["数量": rows.filter { $0.3 }.count])).font(.callout).foregroundStyle(.secondary).padding(.top, 6)
         }
     }
 
     // One read-only listing of each folder, off the main thread: the system asks once per folder, in turn.
     func grantFolders() {
-        folders = "授权中…"
+        granting = true
         DispatchQueue.global(qos: .userInitiated).async {
             let home = FileManager.default.homeDirectoryForCurrentUser
             let n = ["Desktop", "Documents", "Downloads"].filter { (try? FileManager.default.contentsOfDirectory(atPath: home.appendingPathComponent($0).path)) != nil }.count
-            DispatchQueue.main.async { folders = n == 3 ? "已授权 3/3" : "已授权 \(n)/3，未授的以后用到时系统会再问" }
+            DispatchQueue.main.async { (folders, granting) = (n, false) }
         }
     }
 
     var hotkey: some View {
         VStack(spacing: 18) {
-            title("唤醒与说话", "按一下唤醒快捷键开始听，再按一下收起并关麦。")
-            Text(setup.hotkey.isEmpty ? "未设置" : setup.hotkey)
+            title(tr("唤醒与说话"), tr("按一下唤醒快捷键开始听，再按一下收起并关麦。"))
+            Text(setup.hotkey.isEmpty ? tr("未设置") : setup.hotkey)
                 .font(.system(size: 34, weight: .medium, design: .rounded))
                 .padding(.horizontal, 28).padding(.vertical, 14)
                 .background(RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.1)))
@@ -555,11 +585,11 @@ struct OnboardingView: View {
                         .buttonStyle(.bordered).tint(setup.hotkeys[i] == setup.hotkey ? whaleBlue : nil)
                 }
             }
-            Text("和 Skydive 或其他应用冲突时，点一个别的组合即可。").font(.caption).foregroundStyle(.secondary)
+            Text(tr("和 Skydive 或其他应用冲突时，点一个别的组合即可。")).font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 12) {
-                tile("waveform", "持续听", "停顿后自动执行")
-                tile("keyboard", "点小窗打字", "回车发出指令")
-                tile("hand.raised", "你接手就让开", "只看它正用的应用，空闲 3 秒后继续")
+                tile("waveform", tr("持续听"), tr("停顿后自动执行"))
+                tile("keyboard", tr("点小窗打字"), tr("回车发出指令"))
+                tile("hand.raised", tr("你接手就让开"), tr("只看它正用的应用，空闲 3 秒后继续"))
             }.fixedSize(horizontal: false, vertical: true).padding(.top, 8)
         }
     }
@@ -575,25 +605,25 @@ struct OnboardingView: View {
     // Optional: skipping costs nothing; installing runs the settings card's own install and restarts the background after it.
     var office: some View {
         VStack(spacing: 14) {
-            title("办公文档直编（Word / Excel / PPT）", "可选一步：装上后可直接精准排版 Word、写带公式的 Excel、改 PPT，约需 30 秒，以后随时可在设置 › 体验里装卸。")
+            title(tr("办公文档直编（Word / Excel / PPT）"), tr("可选一步：装上后可直接精准排版 Word、写带公式的 Excel、改 PPT，约需 30 秒，以后随时可在设置 › 体验里装卸。"))
             if let model = flow.office { OfficeStep(model: model, next: flow.next) }
-            else { Button("继续") { flow.next() }.controlSize(.large) }
+            else { Button(tr("继续")) { flow.next() }.controlSize(.large) }
         }
     }
 
     var trial: some View {
         VStack(spacing: 14) {
-            title("试跑一句", "点一句，引导窗收起，顶部小窗开始执行。")
-            ForEach(["算一下 19 乘 23", "看看当前最前面的窗口是什么"], id: \.self) { prompt in
+            title(tr("试跑一句"), tr("点一句，引导窗收起，顶部小窗开始执行。"))
+            ForEach([tr("算一下 19 乘 23"), tr("看看当前最前面的窗口是什么")], id: \.self) { prompt in
                 Button { flow.finish(prompt) } label: {
                     HStack { Image(systemName: "play.circle.fill").foregroundStyle(whaleBlue); Text(prompt); Spacer() }
                         .font(.title3).padding(14).frame(maxWidth: 420)
                         .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.08)))
                 }.buttonStyle(.plain)
             }
-            Text("也可以现在按 \(setup.hotkey.isEmpty ? "唤醒快捷键" : setup.hotkey)，直接说一句。").font(.callout).foregroundStyle(.secondary)
-            Button("完成，进入待机") { flow.finish() }.controlSize(.large).padding(.top, 12)
-            Text("以后随时可以在顶部菜单栏的 Deepfall 图标 › 设置里“重新运行新手引导”。").font(.caption).foregroundStyle(.secondary)
+            Text(setup.hotkey.isEmpty ? tr("也可以现在按 唤醒快捷键，直接说一句。") : tr("也可以现在按 {快捷键}，直接说一句。", ["快捷键": setup.hotkey])).font(.callout).foregroundStyle(.secondary)
+            Button(tr("完成，进入待机")) { flow.finish() }.controlSize(.large).padding(.top, 12)
+            Text(tr("以后随时可以在顶部菜单栏的 Deepfall 图标 › 设置里“重新运行新手引导”。")).font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -606,17 +636,17 @@ struct OfficeStep: View {
             if let job = model.officeJob {
                 ProgressView().controlSize(.small)
                 Text(model.officeLine).font(.callout).foregroundStyle(.secondary)
-                Button("取消") { job.terminate() }
-                Text("装好后后台会自动重启一次，回到这里继续。").font(.caption).foregroundStyle(.secondary)
+                Button(tr("取消")) { job.terminate() }
+                Text(tr("装好后后台会自动重启一次，回到这里继续。")).font(.caption).foregroundStyle(.secondary)
             } else if let mb = model.officeMB {
-                Label("已就绪，约 \(mb) MB", systemImage: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
-                Button("继续") { next() }.keyboardShortcut(.defaultAction).controlSize(.large)
+                Label(tr("已就绪，约 {大小} MB", ["大小": mb]), systemImage: "checkmark.circle.fill").font(.title3).foregroundStyle(.green)
+                Button(tr("继续")) { next() }.keyboardShortcut(.defaultAction).controlSize(.large)
             } else {
                 if !model.officeNote.isEmpty { Text(model.officeNote).font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center) }
-                Button("顺手安装") { model.office("install", reopen: nil) }
-                    .buttonStyle(.borderedProminent).tint(whaleBlue).foregroundStyle(onBrand).controlSize(.large)
-                Button("暂不安装，立即开始") { next() }.keyboardShortcut(.defaultAction).controlSize(.large)
-                Text("下载约 40 MB，只放在它自己的文件夹里，不碰系统 Python。").font(.caption).foregroundStyle(.secondary)
+                Button(tr("顺手安装")) { model.office("install", reopen: nil) }
+                    .buttonStyle(.borderedProminent).tint(whaleBlue).controlSize(.large)
+                Button(tr("暂不安装，立即开始")) { next() }.keyboardShortcut(.defaultAction).controlSize(.large)
+                Text(tr("下载约 40 MB，只放在它自己的文件夹里，不碰系统 Python。")).font(.caption).foregroundStyle(.secondary)
             }
         }.frame(maxWidth: 420).onAppear { if model.officeJob == nil { model.officeSize() } }
     }

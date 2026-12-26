@@ -20,7 +20,8 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { ToolExecutionToken, ToolRunContext, ToolStep } from '@deepseek-ai/dsh-tools'
 import { appNames, discover, helpers, dropHelpers, named, program, type Front } from './desktop.ts'
 import { instant, knownId, tentative, type Instant } from './instant.ts'
-import { complaint, faultOf, vendorOf, vendors } from './model.ts'
+import { join, lang, tongue, tr } from './lang.ts'
+import { complaint, faultOf, trial, vendorOf, vendors } from './model.ts'
 import { refusal, type Blocklist, type Known } from './blocklist.ts'
 import { expLog, expOn } from './exp-log.ts'
 import { closedTail, pick, snapshot, teachGate, unmark, type Mark, type Teach } from './teach.ts'
@@ -33,7 +34,8 @@ declare module '@deepseek-ai/dsh-llm' {
 type Phase = 'off' | 'ready' | 'active' | 'stopping' | 'paused' | 'blocked'
 // target: the app of this step's latest input, so the panel yields only to the user's own input there.
 // next: a redirect or a continuation is on its way, so the panel is not idle until it runs.
-type Status = { phase: Phase, detail: string, yieldId?: string, yields?: number, target?: string, next?: boolean }
+// alert: a pause with something for the user to do, said as an error too.
+type Status = { phase: Phase, detail: string, yieldId?: string, yields?: number, target?: string, next?: boolean, alert?: boolean }
 type Step = {
   tools: ToolStep
   signal: AbortSignal
@@ -122,7 +124,7 @@ const queued = (agent: Agent) => agent.inbox.nextTurn.length > 0 ||
   agent.inbox.nextStep.some(message => message.source.kind === 'user')
 const pending = '还有条旧指令在排队，先把它移出队列再继续。'
 // A one-tap action is only ever a new task, never a redirect or continuation.
-export const unsent = '手上还有事，这个快捷动作没发出去。'
+export class Unsent extends Error { constructor() { super(tr('手上还有事，这个快捷动作没发出去。')) } }
 const digest = (...parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 
 // Reading, office documents, web lookups and foreground commands stay with
@@ -206,11 +208,11 @@ const scanHeader = (w: number, h: number) => `本图 ${w}×${h} 像素坐标，�
 const hostPath = /file:\/\/[^\s()'"`]+|\/[^\s()'"`]*?(?:node_modules|\bdsh(?:-[a-z0-9-]+)?)\b[^\s()'"`]*/g
 const hostFrame = /^\s*at\s.*(?:\[host\]|node:internal)[^\n]*\n?/gm
 // A plain operation whose result is in the window answers with exactly this
-// word; the panel then shows no bubble. Any other text is shown in full.
-const receipt = '已完成'
-const bare = (text: string) => text.replace(/[\s\p{P}]/gu, '')
-export const silent = (text: string) => bare(text) === receipt
-export const maybeSilent = (text: string) => receipt.startsWith(bare(text))
+// word, or its English in an English session; the panel then shows no bubble. Any other text is shown in full.
+const receipts = () => tongue() === 'en' ? ['已完成', 'done'] : ['已完成']
+const bare = (text: string) => text.replace(/[\s\p{P}]/gu, '').toLowerCase()
+export const silent = (text: string) => receipts().includes(bare(text))
+export const maybeSilent = (text: string) => receipts().some(word => word.startsWith(bare(text)))
 const unconfirmed = '最后一步我没确认上，你瞄一眼窗口。'
 const scrubHost = (text: string) => text.replace(hostPath, '[host]').replace(hostFrame, '')
 // The panel's live drawer: a one-line heartbeat and the code or steps behind it, never a model call.
@@ -353,15 +355,15 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
 
   function status(agent: Agent): Status {
     if (current?.agent === agent) return { ...current.view }
-    return { phase: 'off', detail: current ? '另一边正在用电脑，等它做完。' : '尚未开启' }
+    return { phase: 'off', detail: tr(current ? '另一边正在用电脑，等它做完。' : '尚未开启') }
   }
 
-  function show(s: Control, phase: Phase, detail: string) {
+  function show(s: Control, phase: Phase, detail: string, alert?: boolean) {
     if (s !== current) return
     if (phase === 'active') delete s.next
-    s.view = { phase, detail, target: s.target, next: s.next }
+    s.view = { phase, detail, target: s.target, next: s.next, ...alert && { alert } }
     if (phase === 'paused' && s.yieldId && !queued(s.agent) && !s.deadline)
-      s.view = { phase, detail: '已暂停，你先忙，我歇会儿。', yieldId: s.yieldId, yields: s.yields, target: s.target }
+      s.view = { phase, detail: tr('已暂停，你先忙，我歇会儿。'), yieldId: s.yieldId, yields: s.yields, target: s.target }
     const reply = phase === 'ready' ? s.failure ?? s.reply ?? s.outcome : undefined
     // A bare receipt never covers a last step that failed or was not confirmed.
     const done = !s.failure && !!reply && silent(reply), held = done && !!s.tally?.unconfirmed
@@ -373,7 +375,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     if (phase !== 'active') delete s.teach?.mark
     // Closing an idle session interrupts nothing, so it is no pause to report; one that will not settle still is.
     if (s.closing === 'idle' && (phase === 'stopping' || phase === 'paused')) return
-    notify(s.agent, s.view, held ? unconfirmed : reply, held || (reply && s.failure) ? 'error' : done ? 'done' : cheer ? 'cheer' : undefined, mark)
+    notify(s.agent, s.view, held ? tr(unconfirmed) : reply, held || (reply && s.failure) ? 'error' : done ? 'done' : cheer ? 'cheer' : undefined, mark)
   }
 
   function forget(s: Control) {
@@ -394,26 +396,29 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     delete s.reply
     delete s.outcome
     delete s.failure
-    show(s, 'stopping', '正在停止，等待任务退出并松开键鼠…')
+    show(s, 'stopping', tr('正在停止，等待任务退出并松开键鼠…'))
     const agent = s.agent
     const programs = ctx.get('cuaPrograms')
     const drain = async () => {
       agent.cancel({ kind: 'user' }, { keepInbox: true })
-      if (!programs) throw new Error('电脑操作这会儿没起来，稍等再试一下。')
+      if (!programs) throw new Error(tr('电脑操作这会儿没起来，稍等再试一下。'))
       // Release just the interrupted CUA worker. A non-cooperative JS timer
       // would otherwise keep the entire stop waiting for the PTC grace period.
       if (interrupted) await programs.release(agent)
       await agent.whenIdle()
       await programs.releaseInputs(agent)
-      if (agent.status !== 'idle') throw new Error('手上还有一件没做完，等它停稳再来。')
+      if (agent.status !== 'idle') throw new Error(tr('手上还有一件没做完，等它停稳再来。'))
     }
     let timer: ReturnType<typeof setTimeout>
     const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('等了几秒还没停稳，再点一次停止试试。')), 6000)
+      timer = setTimeout(() => reject(new Error(tr('等了几秒还没停稳，再点一次停止试试。'))), 6000)
     })
     s.cleanup = Promise.race([drain(), deadline]).then(
-      () => show(s, 'paused', queued(agent) && !s.closing ? pending : s.deadline ?? '已暂停，键鼠松开了。你看下窗口里最后一步。'),
-      () => show(s, 'blocked', '还没确认停稳，键鼠可能没松开。看下窗口，再点一次停止。'),
+      () => {
+        const why = queued(agent) && !s.closing ? tr(pending) : s.deadline
+        show(s, 'paused', why ?? tr('已暂停，键鼠松开了。你看下窗口里最后一步。'), !!why)
+      },
+      () => show(s, 'blocked', tr('还没确认停稳，键鼠可能没松开。看下窗口，再点一次停止。')),
     ).finally(() => {
       clearTimeout(timer)
       delete s.cleanup
@@ -422,11 +427,11 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
   }
 
   function checkReady(agent: Agent) {
-    if (agent.status !== 'idle') throw new Error('请先停止当前任务。')
-    if (queued(agent)) throw new Error(pending)
-    if (!vendorOf(agent.model.current())) throw new Error('我只认设置里那几家的官方模型，麻烦切回去。')
+    if (agent.status !== 'idle') throw new Error(tr('请先停止当前任务。'))
+    if (queued(agent)) throw new Error(tr(pending))
+    if (!vendorOf(agent.model.current())) throw new Error(tr('我只认设置里那几家的官方模型，麻烦切回去。'))
     if (!ctx.get('cuaPrograms') || !ctx.tools.get(program, agent)) {
-      throw new Error('还没打开“自动电脑操作”，开一下我才能动手。')
+      throw new Error(tr('还没打开“自动电脑操作”，开一下我才能动手。'))
     }
   }
 
@@ -456,7 +461,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     })
     s.continuation = message.id
     s.next = true
-    show(s, 'ready', '键鼠已空闲，正在重新核对目标窗口。')
+    show(s, 'ready', tr('键鼠已空闲，正在重新核对目标窗口。'))
     expLog('input-resume')
     agent.followup(message)
   }
@@ -464,25 +469,25 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
   // at: when the host received the instruction, the base of its "today" even if the first step starts after midnight.
   async function command(agent: Agent, action: string, text?: string, at = Date.now(), only = false): Promise<Status> {
     if (action === 'start') {
-      if (current) throw new Error('另一边还开着电脑操作，先把那边关掉。')
+      if (current) throw new Error(tr('另一边还开着电脑操作，先把那边关掉。'))
       checkReady(agent)
       current = { agent, revision: 0, focus: new Map(), selectors: new Map(), windows: new Map(), teach: text === 'teach' ? { pids: new Set(), n: 0, gen: 0 } : undefined,
-        view: { phase: 'ready', detail: '输入指令，按回车开始。' } }
+        view: { phase: 'ready', detail: tr('输入指令，按回车开始。') } }
       notify(agent, current.view)
       return status(agent)
     }
     const s = current
-    if (!s || s.agent !== agent) throw new Error('这边还没开始，先发一句要做什么。')
-    if (only && (action !== 'submit' || s.view.phase !== 'ready' || s.next || s.yieldId || s.continuation || queued(agent))) throw new Error(unsent)
+    if (!s || s.agent !== agent) throw new Error(tr('这边还没开始，先发一句要做什么。'))
+    if (only && (action !== 'submit' || s.view.phase !== 'ready' || s.next || s.yieldId || s.continuation || queued(agent))) throw new Unsent()
     // A submit outside ready redirects: busy through its stop until the follow-up runs.
     s.next = action === 'submit' && s.view.phase !== 'ready'
     s.closing = action !== 'disable' ? undefined : s.view.phase === 'ready' && agent.status === 'idle' ? 'idle' : 'busy'
     if (s.yieldId) {
       delete s.yieldId
-      if (s.view.yieldId) show(s, 'paused', '已暂停，键鼠已释放。')
+      if (s.view.yieldId) show(s, 'paused', tr('已暂停，键鼠已释放。'))
     }
     if (action === 'submit' && s.view.phase === 'ready') {
-      if (!text?.trim()) throw Error('请输入操作要求。')
+      if (!text?.trim()) throw Error(tr('请输入操作要求。'))
       checkReady(agent)
       s.asked = at
       agent.followup(createUserMessage({source: {kind: 'user'}, content: [{ type: 'text', text }]}))
@@ -490,19 +495,19 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     }
     if (action === 'submit') action = 'redirect'
     if (action === 'resume') {
-      if (s.view.phase !== 'paused') throw new Error('还没停稳，先点一下停止。')
+      if (s.view.phase !== 'paused') throw new Error(tr('还没停稳，先点一下停止。'))
       checkReady(agent)
       s.revision++
       delete s.deadline
-      show(s, 'ready', '已恢复。请发送新指令，操作前会重新查看窗口。')
+      show(s, 'ready', tr('已恢复。请发送新指令，操作前会重新查看窗口。'))
       return status(agent)
     }
     if (!['pause', 'stop', 'takeover', 'redirect', 'disable'].includes(action)) {
-      throw new Error('这个指令我不认识。')
+      throw new Error(tr('这个指令我不认识。'))
     }
     const request = text ?? ''
     if (action === 'redirect' && (!request.trim() || s.view.phase === 'blocked')) {
-      throw new Error('请先确认已停稳，再输入新的要求。')
+      throw new Error(tr('请先确认已停稳，再输入新的要求。'))
     }
     const revision = ++s.revision
     if (s.view.phase !== 'paused') await halt(s)
@@ -519,7 +524,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         ],
       })
       s.redirectId = message.id
-      show(s, 'ready', '已停稳，准备重新查看目标。')
+      show(s, 'ready', tr('已停稳，准备重新查看目标。'))
       agent.followup(message)
     }
     return status(agent)
@@ -597,12 +602,12 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
           const front = allowed[0]
           s.step.local = { name: program, observeOnly: true, args: {
             code: discover(text, apps, front, allowed.filter(a => a.pid !== front?.pid).slice(0, 4), !!s.teach, last, start),
-            description: '查看眼前窗口并查找指令提及的运行中应用' } }
+            description: tr('查看眼前窗口并查找指令提及的运行中应用') } }
         }
       }
       if (fresh.id === s.redirectId) delete s.redirectId
     }
-    show(s, 'active', !s.step.local ? working(modelSelection) : s.step.local.summary ? '本机正在处理明确指令。' : '正在读取目标窗口。')
+    show(s, 'active', !s.step.local ? working(modelSelection) : tr(s.step.local.summary ? '本机正在处理明确指令。' : '正在读取目标窗口。'))
     let decision = await next()
     if (decision.kind !== 'reject') {
       await offload(agent, !!fresh && !s.needsRead)
@@ -675,10 +680,11 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     } catch { expLog('offload', { count: 0, reason: 'failed' }) }
   }
 
-  const working = (model?: { provider: string, model: string }) => `${vendorOf(model)?.short} 正在处理当前指令。`
+  const working = (model?: { provider: string, model: string }) => tr('{模型} 正在处理当前指令。', { 模型: vendorOf(model)?.short ?? '' })
   // Waiting for the vendor, and at work again.
   const hold = (s: Control, text: string) => { show(s, 'active', text); trace(s.agent, { beat: text }) }
-  const resume = (s: Control) => { show(s, 'active', working(s.agent.model.current())); trace(s.agent, { beat: s.said ?? '正在处理…' }) }
+  const resume = (s: Control) => { show(s, 'active', working(s.agent.model.current())); trace(s.agent, { beat: s.said ?? tr('正在处理…') }) }
+  const onTrial = (s: Control) => !!trial && vendorOf(s.agent.model.current()) === trial
   // A vendor out of reach is given up after about half a minute: all DSH's attempts when each is refused at once, three when each waits Node's 10 s.
   const reach = 25_000
   // DSH's retry goes by this code and this wait: a rate limit is waited out, an empty account or a request too large for it is not.
@@ -697,9 +703,12 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
   // A failed task in the user's words: the vendor's own reason where it gave one.
   const failed = (agent: Agent, error?: LlmFailure) => {
     const model = agent.model.current(), vendor = vendorOf(model), { fault, wait } = error ? faultOf(error) : {}
+    // One of the relay's codes nobody is told about means this package and the relay disagree on what a request holds.
+    const code = !fault && /"code":\s*"(trial_\w+)"/.exec(error?.message ?? '')?.[1]
+    if (code) console.warn('Deepfall 试用请求没被接受：' + code)
     // The DeepSeek sign-in has no key to complain about.
     return vendor && fault && (fault !== 'key' || vendor.routes.some(r => r.provider === model!.provider && r.key))
-      ? complaint(vendor, { fault, wait }) + '这次先停在这儿。' : '这次没做完，中途出了岔子。你看下做到哪了，再让我接着来。'
+      ? join(complaint(vendor, { fault, wait }), tr('这次先停在这儿。')) : tr('这次没做完，中途出了岔子。你看下做到哪了，再让我接着来。')
   }
 
   // Use the native stream routing point. Only this turn's exact session and
@@ -727,7 +736,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     const call = step.local
     if (call) {
       if (s.step !== step || step.localId || !step.tools.declarations.some(t => t.name === call.name))
-        throw Error('这一步已经过时了，我没有重做。')
+        throw Error(tr('这一步已经过时了，我没有重做。'))
       const id = brandString<ToolCallId>('deepfall_' + randomUUID().replaceAll('-', ''))
       step.localId = id
       const args = JSON.stringify(call.args)
@@ -749,7 +758,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     const expire = () => {
       if (!live()) return
       // Every vendor sends its thinking as it goes: half a minute without a word is a silent vendor, not a long thought.
-      s.deadline = (step.generating ? '操作指令没收全，我先停一下。' : Date.now() - heard > 30_000 ? complaint(vendorOf(options)!, { fault: 'quiet' }) : '下一步想太久了，我先停一下。') + '你看看做到哪了，再跟我说怎么接着来。'
+      s.deadline = join(step.generating ? tr('操作指令没收全，我先停一下。') : Date.now() - heard > 30_000 ? complaint(vendorOf(options)!, { fault: 'quiet' }) : tr('下一步想太久了，我先停一下。'), tr('你看看做到哪了，再跟我说怎么接着来。'))
       void halt(s)
     }
     const remaining = () => Math.max(1, step.started! + budget + (step.generating ? 12000 : 0) - Date.now())
@@ -825,7 +834,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
               callId = chunk.id
               scan = argText()
               // The last step's own line stays up while the next one is written.
-              trace(s.agent, { ...!s.said && { beat: chunk.name === shell ? '正在写命令…' : '正在写操作代码…' }, kind: 'step', text: '▶ ' + (chunk.name ?? '操作'), ...pet(s, 'code') })
+              trace(s.agent, { ...!s.said && { beat: tr(chunk.name === shell ? '正在写命令…' : '正在写操作代码…') }, kind: 'step', text: '▶ ' + (chunk.name ?? tr('操作')), ...pet(s, 'code') })
             }
             text += scan(chunk.argumentsDelta)
             flush()
@@ -865,9 +874,10 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       const step = exec.name === 'cua' ? String(args?.method) : exec.name
       const [beat, actionKind] = exec.name === program ? programBeat(String(args?.code ?? '')) : [beats[step], acts[step]]
       // Flash may still copy the English examples in DSH's tool descriptions, above all with thinking on: only a mainly Chinese line is shown (an English one may hold a Chinese file name).
+      // A session opened in English answers in the user's own language, whichever it is, so there any line is.
       const note = typeof args?.description === 'string' ? args.description.replace(/\s+/g, ' ').trim() : ''
-      const said = (note.match(/\p{Script=Han}/gu)?.length ?? 0) > (note.match(/[a-z]+/gi)?.length ?? 0) ? note : undefined
-      const what = exec.name === 'cua' ? '  · ' + args?.method : exec.name === program ? '▷ ' + (said ?? '执行操作代码')
+      const said = tongue() === 'en' ? note || undefined : (note.match(/\p{Script=Han}/gu)?.length ?? 0) > (note.match(/[a-z]+/gi)?.length ?? 0) ? note : undefined
+      const what = exec.name === 'cua' ? '  · ' + args?.method : exec.name === program ? '▷ ' + (said ?? tr('执行操作代码'))
         : '▷ ' + exec.name + ' ' + String(args?.command ?? args?.path ?? '').slice(0, 160)
       const op = exec.name === 'cua' ? (exec.arguments as { params?: { appHandle?: unknown, windowId?: unknown } }).params : undefined
       if (typeof op?.appHandle === 'string' && typeof op.windowId === 'string') {
@@ -879,7 +889,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         s.steps = (s.steps ?? 0) + 1
         s.said = said
       }
-      trace(s.agent, { beat: s.said ?? beat ?? (exec.name === 'cua' ? '正在操作…' : '正在处理…'), step: s.steps, kind: 'step', text: scrubHost(what), ...pet(s, actionKind) })
+      trace(s.agent, { beat: s.said ?? tr(beat ?? (exec.name === 'cua' ? '正在操作…' : '正在处理…')), step: s.steps, kind: 'step', text: scrubHost(what), ...pet(s, actionKind) })
     }
     return next()
   })
@@ -897,7 +907,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     // call, restore it, and report only this fuse's own expiry.
     const fuse = new AbortController()
     const timer = fused ? setTimeout(() => fuse.abort(), bashLimit) : undefined
-    const prompt = watch && touched.some(d => !folders.has(d)) ? setTimeout(() => { show(s, 'active', asking); if (s === current) notify(s.agent, s.view, '系统在问能不能访问文件夹，你点一下就好', 'notice') }, 4000) : undefined
+    const prompt = watch && touched.some(d => !folders.has(d)) ? setTimeout(() => { show(s, 'active', tr(asking)); if (s === current) notify(s.agent, s.view, tr('系统在问能不能访问文件夹，你点一下就好'), 'notice') }, 4000) : undefined
     const upstream = exec.signal
     if (fused) exec.signal = AbortSignal.any([upstream, fuse.signal])
     try {
@@ -1150,7 +1160,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       progress.frame = frame
       progress.click = click
       if (!progress.still) delete progress.warned
-      if (progress.still >= 5 && !s.failure) { s.failure = stuck; show(s, 'active', stuck); expLog('stuck') }
+      if (progress.still >= 5 && !s.failure) { s.failure = tr(stuck); show(s, 'active', s.failure); expLog('stuck') }
     }
     const extra = [run.extra, table].filter((t): t is string => !!t).map(text => ({ type: 'text' as const, text }))
     return extra.length || run.shown || snap ? { ...decision, content: [...content, ...extra] } : decision
@@ -1190,7 +1200,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       const kill = exec.name === shell && typeof args?.command === 'string' ? args.command.match(killing) : undefined
       if (kill && (win || kill[1] !== 'kill' || /\bpgrep\b/.test(String(args?.command)) || kill[2].split(/\s+/).some(w => w && blocklist.selector(w)))) return killRefusal
       if (/^(?:read|read_image|bash|document_\w+)$/.test(exec.name) && foldersOf(args).some(d => folders.get(d) === false)) return folderDenied
-      show(s, 'active', '正在用文件、命令行或网页工具处理。')
+      show(s, 'active', tr('正在用文件、命令行或网页工具处理。'))
       return
     }
     if (exec.name !== 'cua' || !exec.parent || !step.parents.has(exec.parent.token)) {
@@ -1226,15 +1236,18 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     }
     if (isInput(op)) {
       if ('appHandle' in op.params) s.target = s.selectors.get(op.params.appHandle) ?? s.target
-      show(s, 'active', '正在操作目标，请留意窗口变化。')
+      show(s, 'active', tr('正在操作目标，请留意窗口变化。'))
     }
   })
 
   ctx.on('tools/result', (exec, result) => {
     const s = current
     if (!s || exec.agent !== s.agent || !s.step || s.step.tools !== exec.toolStep) return
-    if (result.isError) trace(s.agent, { kind: 'step', text: scrubHost('  ✗ ' + result.error.message.split('\n', 1)[0].slice(0, 160)), ...pet(s, 'error') })
-    else if (!exec.parent) trace(s.agent, { kind: 'step', text: '  ✓ 完成' })
+    if (result.isError) {
+      // Most of these were written here, in Chinese, for the model: another language only says that the step failed.
+      const why = result.error.message.split('\n', 1)[0].slice(0, 160)
+      trace(s.agent, { kind: 'step', text: scrubHost('  ✗ ' + (lang() !== 'zh' && /\p{Script=Han}/u.test(why) ? tr('这一步没成，换个办法接着来') : why)), ...pet(s, 'error') })
+    } else if (!exec.parent) trace(s.agent, { kind: 'step', text: '  ✓ ' + tr('完成') })
     const tally = s.tally ??= { inputs: 0, errors: 0 }
     if (!exec.parent) {
       if (exec.name === 'web_fetch' && s.progress) s.progress.web = result.isError ? (s.progress.web ?? 0) + 1 : 0
@@ -1248,26 +1261,26 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       const local = s.step.local
       if (local?.summary && s.step.localId === exec.callId && !result.isError) s.outcome = local.summary
       // The opening read found the named app not running: that is the answer, with no model request.
-      const closed = s.teach && s.step.localId === exec.callId && JSON.stringify(result.value ?? '').match(new RegExp('「[^」"\\\\]{1,60}' + closedTail))?.[0]
-      if (closed) s.outcome = closed
+      const closed = s.teach && s.step.localId === exec.callId && JSON.stringify(result.value ?? '').match(new RegExp('「([^」"\\\\]{1,60})' + closedTail))?.[1]
+      if (closed) s.outcome = tr('「{应用}」还没打开，请你先自己打开它，我再指给你看。', { 应用: closed })
       return
     }
     if (exec.name !== 'cua' || !exec.parent || !s.step.parents.has(exec.parent.token)) return
     const op = exec.arguments as CuaOperation
     const code = result.isError ? result.error.info?.code : undefined
     if (code === 'USER_ACTIVE') { yieldInput(s.agent); return }
-    if (code === 'APP_ACCESS_TIMED_OUT') s.failure = '应用授权等太久没人点，我先停下了。'
-    if (code === 'SYSTEM_INPUT_APPROVAL_TIMED_OUT') s.failure = '系统键鼠授权一直没点，我先停下了。'
+    if (code === 'APP_ACCESS_TIMED_OUT') s.failure = tr('应用授权等太久没人点，我先停下了。')
+    if (code === 'SYSTEM_INPUT_APPROVAL_TIMED_OUT') s.failure = tr('系统键鼠授权一直没点，我先停下了。')
     if (code === 'APP_ACCESS_DENIED' || code === 'APP_ACCESS_REVOKED' || code === 'SYSTEM_INPUT_DENIED' || code === 'SYSTEM_INPUT_APPROVAL_CANCELLED')
-      s.failure = '没拿到授权，我就不动了。'
+      s.failure = tr('没拿到授权，我就不动了。')
     if (code === 'SESSION_LOCKED' || (op.method === 'getCapabilities' && !result.isError && result.value &&
         typeof result.value === 'object' && 'sessionLocked' in result.value && result.value.sessionLocked === true))
-      s.failure = '屏幕锁了，我先停下。解锁后再叫我。'
+      s.failure = tr('屏幕锁了，我先停下。解锁后再叫我。')
     if (result.isError && isInput(op)) tally.unconfirmed = true
     const run = runs.get(exec.parent.token)
     if (run && op.method === 'paste' && result.isError && unpasted.test(result.error.message)) run.unpasted = true
     if (result.isError || s.failure) {
-      show(s, 'active', s.failure ?? '本次操作未确认，请先核对窗口。')
+      show(s, 'active', s.failure ?? tr('本次操作未确认，请先核对窗口。'))
       return
     }
     if (op.method === 'getState' || op.method === 'screenshot') {
@@ -1347,11 +1360,11 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       }
     }
     if (op.method === 'getState' || op.method === 'screenshot') {
-      show(s, 'active', '已读取目标，正在核对。')
+      show(s, 'active', tr('已读取目标，正在核对。'))
     } else if (isInput(op)) {
       if (value && typeof value === 'object' && 'dispatched' in value && value.dispatched === false) {
         tally.unconfirmed = true
-        show(s, 'active', '动作未派发，请先检查当前窗口。')
+        show(s, 'active', tr('动作未派发，请先检查当前窗口。'))
       } else {
         tally.inputs++
         tally.unread = true
@@ -1383,7 +1396,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         if (run && 'appHandle' in op.params) {
           run.last = { appHandle: op.params.appHandle, windowId: 'windowId' in op.params ? op.params.windowId : undefined }
         }
-        show(s, 'active', '已收到操作回执，结果仍需核对。')
+        show(s, 'active', tr('已收到操作回执，结果仍需核对。'))
       }
     }
   })
@@ -1415,10 +1428,10 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       if (s.step.started) s.step.started += delayMs
       expLog('rate-limit', { delayMs })
       // A second's wait is over before it is read.
-      if (delayMs > 1500) { s.step.waiting = true; hold(s, `${vendorOf(s.agent.model.current())?.brand} 嫌请求太密，等 ${Math.ceil(delayMs / 1000)} 秒接着做。`) }
+      if (delayMs > 1500) { s.step.waiting = true; hold(s, tr(onTrial(s) ? '试用这会儿有点挤，等 {秒} 秒接着做。' : '{模型} 嫌请求太密，等 {秒} 秒接着做。', { 模型: vendorOf(s.agent.model.current())?.brand ?? '', 秒: Math.ceil(delayMs / 1000) })) }
     }
     // This one stays through the next attempts, until one is answered.
-    if (event.type === 'llm/retry' && s.step?.away) hold(s, `连不上 ${vendorOf(s.agent.model.current())?.company}，再试一下…`)
+    if (event.type === 'llm/retry' && s.step?.away) hold(s, tr(onTrial(s) ? '连不上试用服务器，再试一下…' : '连不上 {公司}，再试一下…', { 公司: vendorOf(s.agent.model.current())?.company ?? '' }))
     if (event.type === 'llm/retry-started' && s.step?.waiting) {
       delete s.step.waiting
       resume(s)
@@ -1439,9 +1452,9 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     if (status === 'idle' && s.view.phase === 'active') {
       delete s.goal
       delete s.yields
-      show(s, 'ready', s.failure ?? s.reply ?? s.outcome ?? '做完了，你看一眼窗口对不对。')
+      show(s, 'ready', s.failure ?? s.reply ?? s.outcome ?? tr('做完了，你看一眼窗口对不对。'))
     } else if (status === 'running') {
-      if (s.view.phase === 'ready') show(s, 'active', '正在准备本轮操作。')
+      if (s.view.phase === 'ready') show(s, 'active', tr('正在准备本轮操作。'))
       else if (s.view.phase !== 'active') {
         // The driver reserves cancellation before publishing 'running'. Stop
         // there, before a wake during handoff can claim an older inbox item.

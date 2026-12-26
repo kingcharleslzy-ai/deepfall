@@ -1,0 +1,7 @@
+/* What macOS says when it asks for a permission, in Chinese; Info.plist has the English. The build copies this for Traditional Chinese too. */
+NSMicrophoneUsageDescription = "唤醒语音后持续收音，停顿时将语音交给你选的那家模型识别（Kimi 用 DeepSeek 的）并自动执行。收起悬浮窗即关麦。";
+NSRemindersFullAccessUsageDescription = "你让 Deepfall 添加提醒事项时，直接写入“提醒事项”，不必打开应用逐项点选。";
+NSCalendarsFullAccessUsageDescription = "你让 Deepfall 添加日程时，直接写入“日历”，不必打开应用逐项点选。";
+NSDesktopFolderUsageDescription = "仅在你明确要求读取、修改或整理“桌面”上的文件时访问。";
+NSDownloadsFolderUsageDescription = "仅在你明确要求读取、修改或整理“下载”里的文件时访问。";
+NSDocumentsFolderUsageDescription = "仅在你明确要求读取、修改或整理“文稿”里的文件时访问。";

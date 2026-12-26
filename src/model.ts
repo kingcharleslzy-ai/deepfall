@@ -2,13 +2,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { LlmFailure } from '@deepseek-ai/dsh-llm'
-import type {} from '@deepseek-ai/dsh-llm-pi-ai'
+import type { PiAiProviderRegistration } from '@deepseek-ai/dsh-llm-pi-ai'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { defineDomain } from '@deepseek-ai/dsh-storage-domain'
 import * as z from 'zod/mini'
 import type { ZodType } from 'zod'
+import { tr } from './lang.ts'
 import { win } from './win.ts'
 
 export const thinkingLevels = ['off', 'low', 'medium', 'high'] as const
@@ -38,7 +39,7 @@ export type Vendor = {
 // Every difference between the vendors, here only. In the order a vendor is taken when none was picked, or the picked one
 // has no key. The keys but DeepSeek's carry Deepfall's own names: DSH reads its credentials file before the environment, and
 // another program's OPENAI_API_KEY must never send screenshots to a vendor nobody picked here.
-export const vendors: readonly Vendor[] = [
+const own: readonly Vendor[] = [
   { id: 'deepseek', name: 'DeepSeek Flash', short: 'Flash', brand: 'DeepSeek', company: 'DeepSeek', model: 'deepseek-flash', search: true,
     voice: { by: 'deepseek' }, pay: 'DeepSeek 平台（platform.deepseek.com）',
     levels: { off: 'off', low: 'low', medium: 'high', high: 'max' }, images: { hold: 64, keep: 4 },
@@ -65,13 +66,20 @@ export const vendors: readonly Vendor[] = [
     routes: [{ provider: 'kimi-coding', url: 'https://api.kimi.com/coding/v1', key: 'DEEPFALL_KIMI_API_KEY' },
       { provider: 'kimi-coding', url: 'https://api.kimi.ai/coding/v1', key: 'DEEPFALL_KIMI_INTL_API_KEY' }] },
 ]
+// The trial: GPT through Deepfall's relay, with the pass an invite code was traded for in the key's place. Only an official
+// package carries the relay's address, https alone. The relay takes 16 MB a request with everything in it.
+const relay = URL.canParse(process.env.DEEPFALL_TRIAL_URL ?? '') ? new URL(process.env.DEEPFALL_TRIAL_URL!) : undefined
+export const trial: Vendor | undefined = relay?.protocol === 'https:' ? own.filter(v => v.id === 'openai').map(gpt => ({ ...gpt, id: 'trial',
+  voice: { ...gpt.voice, by: 'trial' }, images: { ...gpt.images, bytes: 14 << 20 }, routes: [{ provider: 'openai', url: relay.origin + '/v1', key: 'DEEPFALL_TRIAL_API_KEY' }] }))[0] : undefined
+export const vendors: readonly Vendor[] = trial ? [...own, trial] : own
 // An idle connection ends after a minute (DeepSeek's 12 s are in cordis.patch.yml), and a rate limit's own wait is kept up to a minute.
 const longest = 60_000
 const patience = { streamIdleTimeoutMs: 60_000, retryPolicy: { mode: 'normal' as const, backoff: { maxDelayMs: longest } } }
 
-// The table's gate: a provider and model that are not one of its rows never get a request, a tool or a step.
+// The table's gate: a provider and model that are not one of its rows never get a request, a tool or a step. The trial and
+// the user's own GPT differ only by address, so it is the one registered right now that tells them apart.
 export const vendorOf = (m?: { provider: string, model: string }) =>
-  m && vendors.find(v => v.model === m.model && v.routes.some(r => r.provider === m.provider))
+  m && vendors.find(v => v.model === m.model && v.routes.some(r => r.provider === m.provider && (registered.get(r.provider)?.url ?? r.url) === r.url))
 // The level a model really runs at: the picked one, or the nearest it has, the lower of two.
 export function level(vendor: Vendor, picked: Thinking) {
   const far = (l: Thinking) => Math.abs(thinkingLevels.indexOf(l) - thinkingLevels.indexOf(picked))
@@ -80,11 +88,16 @@ export function level(vendor: Vendor, picked: Thinking) {
 
 // What a vendor's refusal means, from its own words: DSH's codes take Google's per-minute limit for an empty account and
 // Kimi's used-up membership for a rate limit, and only read a wait from headers, where Google writes it in the body.
-export type Fault = 'key' | 'region' | 'quota' | 'rate' | 'size' | 'denied' | 'away' | 'quiet'
+export type Fault = 'key' | 'region' | 'quota' | 'rate' | 'size' | 'denied' | 'away' | 'quiet' | 'ended' | 'stopped' | 'today' | 'paused'
+// The relay's own codes. Its trial_request, a request it cannot read, has nothing to tell the user.
+const refusals: Record<string, Fault> = { trial_pass: 'key', trial_spent: 'quota', trial_busy: 'rate', trial_too_long: 'size', trial_upstream: 'quiet',
+  trial_ended: 'ended', trial_stopped: 'stopped', trial_today: 'today', trial_paused: 'paused' }
 export function faultOf({ message, code, status, providerRetryAfterMs }: LlmFailure): { fault?: Fault, wait?: number } {
   const says = (words: RegExp) => words.test(message)
   const written = /"retryDelay":\s*"([\d.]+)s"|\b(?:retry|try again) (?:in|after) ([\d.]+) ?s(?:econds?)?\b/i.exec(message)
   const wait = written ? Math.ceil(Number(written[1] ?? written[2]) * 1000) : providerRetryAfterMs
+  const refusal = refusals[/"code":\s*"(trial_\w+)"/.exec(message)?.[1] ?? '']
+  if (refusal) return { fault: refusal, wait }
   if (says(/unsupported_country_region_territory|\blocation is not supported\b/i)) return { fault: 'region' }
   if (status === 402 || says(/insufficient[\s_]quota|\busage limit\b|\bbalance is insufficient\b|\bcredits are depleted\b|\blimit: 0\b/i)) return { fault: 'quota' }
   // OpenAI says so with a rate limit's code when one request alone is over the minute's allowance: waiting never helps.
@@ -98,17 +111,32 @@ export function faultOf({ message, code, status, providerRetryAfterMs }: LlmFail
   if (/^(?:Connection error|fetch failed|Request timed out\.: Connect Timeout)|^DeepSeek Messages (?:transport failed|stream idle timeout)$/.test(message)) return { fault: 'away' }
   return code === 'TRANSPORT' || code === 'TIMEOUT' ? { fault: 'quiet' } : {}
 }
-const lasting = (ms: number) => ms <= 90_000 ? `${Math.ceil(ms / 1000)} 秒` : ms <= 90 * 60_000 ? `${Math.ceil(ms / 60_000)} 分钟` : `${Math.ceil(ms / 3_600_000)} 小时`
-export const complaint = ({ company, pay }: Vendor, { fault, wait }: { fault: Fault, wait?: number }) => ({
-  key: `${company} 不认这把 Key，看看是不是没复制全，或者已经删掉了。`,
-  region: `${company} 说你现在的网络所在地区用不了，换个网络再试。`,
-  quota: `${company} 那边的余额或额度不够了，去 ${pay}看看。`,
-  rate: wait && wait > longest ? `${company} 限速了，要等 ${lasting(wait)}才能接着用。` : `${company} 嫌请求太密了，过一两分钟再来。`,
-  size: `这一步带的内容太大，${company} 没收。换个小点的窗口，或者开个新对话再试。`,
-  denied: `被 ${company} 拒绝了，去它的平台看看这把 Key 的权限。`,
-  away: `连不上 ${company}，检查一下网络再试。`,
-  quiet: `${company} 半天没回应，过会儿再试。`,
-})[fault]
+const lasting = (ms: number) => ms <= 90_000 ? tr('{数} 秒', { 数: Math.ceil(ms / 1000) }) : ms <= 90 * 60_000 ? tr('{数} 分钟', { 数: Math.ceil(ms / 60_000) }) : tr('{数} 小时', { 数: Math.ceil(ms / 3_600_000) })
+// The trial has no account, balance or key of the user's own to look at.
+const onTrial: Record<Fault, string> = {
+  key: '试用要重新验证一下，在设置里再填一次邀请码。',
+  region: '你所在的地区用不了试用，可以填自己的 Key。',
+  quota: '这个邀请码的额度用完了。想接着用，在设置里填自己的 Key。',
+  rate: '试用这会儿有点挤，等几秒再试。',
+  size: '这件事聊得太长了，开个新对话接着来。',
+  denied: '连不上试用服务器，看看网络再试。',
+  away: '连不上试用服务器，看看网络再试。',
+  quiet: 'OpenAI 那边这会儿不太稳，过会儿再试。',
+  ended: '试用到期了。想接着用，在设置里填自己的 Key。',
+  stopped: '这个邀请码被停用了，问问给你码的人。',
+  today: '今天的试用时间用完了，明天接着来。等不及就在设置里换成自己的 Key。',
+  paused: '试用暂时停了，晚点再来，或者先用自己的 Key。',
+}
+export const complaint = ({ id, company, pay }: Vendor, { fault, wait }: { fault: Fault, wait?: number }) => tr(id === 'trial' ? onTrial[fault] : {
+  key: '{公司} 不认这把 Key，看看是不是没复制全，或者已经删掉了。',
+  region: '{公司} 说你现在的网络所在地区用不了，换个网络再试。',
+  quota: '{公司} 那边的余额或额度不够了，去 {平台}看看。',
+  rate: wait && wait > longest ? '{公司} 限速了，要等 {时间}才能接着用。' : '{公司} 嫌请求太密了，过一两分钟再来。',
+  size: '这一步带的内容太大，{公司} 没收。换个小点的窗口，或者开个新对话再试。',
+  denied: '被 {公司} 拒绝了，去它的平台看看这把 Key 的权限。',
+  away: '连不上 {公司}，检查一下网络再试。',
+  quiet: '{公司} 半天没回应，过会儿再试。',
+}[fault as 'key'], { 公司: company, 平台: tr(pay), 时间: lasting(wait ?? 0) })
 
 // Only inspect routing fields. DSH owns credentials and makes all model calls.
 function field(config: unknown, name: string) {
@@ -117,16 +145,16 @@ function field(config: unknown, name: string) {
   return typeof value?.get === 'function' ? value.get() : value
 }
 
-// Routes registered on the pi-ai adapter, each with the address it was given.
-const registered = new Map<string, string>()
+// Routes registered on the pi-ai adapter, each with the address it has now.
+const registered = new Map<string, { url: string, row: PiAiProviderRegistration }>()
 const origin = (url: string) => new URL(url).origin
 
 export function checkRoutes(ctx: Context, selection: Readonly<ModelSelection>) {
   const { provider, model } = selection
   const route = vendorOf(selection)?.routes.find(r => r.provider === provider)
-  if (!route) throw Error('本次任务只用设置里选的官方模型。')
+  if (!route) throw Error(tr('本次任务只用设置里选的官方模型。'))
   const entries = ctx.get('loader')?.entries()
-  if (!entries) throw Error('无法核实 DSH 模型配置。')
+  if (!entries) throw Error(tr('无法核实 DSH 模型配置。'))
   let found = registered.has(provider)
   for (const row of entries) {
     if (row.disabled) continue
@@ -135,25 +163,25 @@ export function checkRoutes(ctx: Context, selection: Readonly<ModelSelection>) {
     if (name === route.plugin) {
       // cordis.patch.yml names it; without one DSH would follow an inherited DEEPSEEK_BASE_URL.
       const url = field(config, 'baseURL')
-      if (!url || origin(url) !== origin(route.url)) throw Error('请选择 DeepSeek 官方服务地址。')
+      if (!url || origin(url) !== origin(route.url)) throw Error(tr('请选择 DeepSeek 官方服务地址。'))
       found = true
     }
     // The panel mounts its own summarizer, which follows the session's model.
     if (!/^@deepseek-ai\/dsh-session-title-.*-llm$/.test(name)) continue
     const target = field(config, 'model'), source = field(config, 'provider')
     if ((target || source) && (target !== model || source !== provider)) {
-      throw Error('标题或摘要另设了其他模型，请改为跟随当前会话。')
+      throw Error(tr('标题或摘要另设了其他模型，请改为跟随当前会话。'))
     }
   }
-  if (!found) throw Error('当前环境没有启用这家的官方模型服务。')
+  if (!found) throw Error(tr('当前环境没有启用这家的官方模型服务。'))
 }
 
 // The last check, on the call DSH is about to send: a route registered here goes to its own official address or nowhere.
 export function guardAddress(ctx: Context) {
   ctx.effect(() => () => registered.clear(), 'deepfall: forget model routes')
   ctx.on('llm-pi-ai/request-headers', (request, _headers, next) => {
-    const url = registered.get(request.provider)
-    if (url && (origin(request.baseURL) !== origin(url) || !vendorOf(request))) throw Error('模型地址不是官方的，没有发出请求。')
+    const url = registered.get(request.provider)?.url
+    if (url && (origin(request.baseURL) !== origin(url) || !vendorOf(request))) throw Error(tr('模型地址不是官方的，没有发出请求。'))
     return next()
   })
 }
@@ -165,12 +193,26 @@ const has = async (ctx: Context, { key }: Route) => key ? !!(await ctx.get('cred
 export async function connected(ctx: Context, vendor: Vendor) {
   for (const route of vendor.routes) if (await has(ctx, route)) return route
 }
-// The vendor in use: the picked one while it has a key, else the first in the table that has one.
+// The vendor in use: the picked one while it has a key, else the first in the table that has one. The trial stands apart:
+// nobody is put on it who did not pick it, and whoever did is never moved off it onto a key of their own.
 export async function using(ctx: Context, picked?: string) {
-  for (const vendor of [...vendors.filter(v => v.id === picked), ...vendors]) {
+  for (const vendor of [...vendors.filter(v => v.id === picked), ...picked === 'trial' ? [] : own]) {
     const route = await connected(ctx, vendor)
     if (route) return { vendor, route }
   }
+}
+// The trial's numbers from its relay, or the refusal that ends it; undefined without a pass or an answer. DELETE gives the pass up.
+export type Left = { left: number, limit: number, ends: string, minutes: number, minutes_limit: number, resets: number }
+export async function askTrial(ctx: Context, method = 'GET'): Promise<Left | Fault | undefined> {
+  const { url, key } = trial?.routes[0] ?? {}, pass = key && (await ctx.get('credentials')?.resolve(brandString<CredentialRef>(key)))?.value
+  if (!pass) return
+  try {
+    const response = await fetch(`${url}/trial`, { method, redirect: 'error', headers: { authorization: `Bearer ${pass}` }, signal: AbortSignal.timeout(5000) })
+    const message = await response.text()
+    if (response.ok) return JSON.parse(message) as Left
+    const { fault } = faultOf({ message, code: '', status: response.status })
+    if (['key', 'quota', 'ended', 'stopped', 'paused'].includes(fault!)) return fault
+  } catch {}
 }
 export const unconnected = '还没连上模型：在 Deepfall 设置里选一家填好 Key，或先登录 DeepSeek 官方账号。'
 
@@ -204,20 +246,23 @@ export async function prepare(ctx: Context, agent: Agent, signal: AbortSignal, v
   const current = agent.model.current()?.provider
   // DSH's own default may already name this vendor's other route.
   const route = vendor.routes.slice(1).find(r => r.provider === current && r.plugin) ?? await connected(ctx, vendor)
-  if (!route) throw Error(unconnected)
+  if (!route) throw Error(tr(unconnected))
   const { provider, url, key } = route, { model, images: { max, bytes } } = vendor
-  if (!route.plugin && !registered.has(provider)) {
+  // Another address on the same route, the trial's or the user's own: both go at once, the key with its address.
+  const known = registered.get(provider)
+  if (!route.plugin && known?.url !== url) {
     const adapter = ctx.get('piAiProviders')
-    if (!adapter) throw Error('当前环境没有启用这家的官方模型服务。')
-    adapter.register(provider, { ...patience, apiKeyEnv: key, baseURL: url, maxRequestImages: max, maxRequestImageBytes: bytes, requestImageBudgetCount: max })
-    registered.set(provider, url)
+    if (!adapter) throw Error(tr('当前环境没有启用这家的官方模型服务。'))
+    const profile = { ...patience, apiKeyEnv: key, baseURL: url, maxRequestImages: max, maxRequestImageBytes: bytes, requestImageBudgetCount: max }
+    known?.row.replace(profile)
+    registered.set(provider, { url, row: known?.row ?? adapter.register(provider, profile) })
   }
   const target: ModelSelection = { provider, model }
   checkRoutes(ctx, target)
   const listed = await ctx.llm.listModels(provider)
-  if (!listed.some(m => m.id === model)) throw Error(`没找到 ${vendor.name}，请检查 ${vendor.brand} 的 Key 和网络。`)
+  if (!listed.some(m => m.id === model)) throw Error(tr('没找到 {模型}，请检查 {品牌} 的 Key 和网络。', { 模型: vendor.name, 品牌: vendor.brand }))
   const info = await ctx.llm.resolveModelInfo(provider, model, signal)
-  if (!info.inputModalities?.includes('image')) throw Error(`当前 ${vendor.name} 配置未提供图像输入。`)
+  if (!info.inputModalities?.includes('image')) throw Error(tr('当前 {模型} 配置未提供图像输入。', { 模型: vendor.name }))
   const effort = info.reasoning?.efforts.find(e => e.id === vendor.levels[level(vendor, thinking)])
   if (effort) target.reasoningEffort = effort.id
   await ctx.llm.resolveCallConfig(target, signal)
