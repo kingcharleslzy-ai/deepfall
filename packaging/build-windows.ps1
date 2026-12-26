@@ -3,16 +3,18 @@
 # 蓝铃's WebP and Google's libwebp to read them, the lockfile of the DSH host and DSH's own Windows border animator, and
 # one Velopack per-user installer. Node and the DSH host are not in it: the panel fetches them on first start
 # (Runtime.cs). The optional office engine (about 74 MB) is left out of the host's lockfile.
-#   pwsh packaging/build-windows.ps1 [-Out dist/windows] [-FeedUrl https://<update folder>]
-# -FeedUrl is built into the panel for Velopack's update check; the source names no feed.
+#   pwsh packaging/build-windows.ps1 [-Out dist/windows] [-FeedUrl https://<update folder>] [-TrialUrl https://<host>[:<port>]]
+# -FeedUrl is built into the panel for Velopack's update check, -TrialUrl for trading invite codes: the source names neither,
+# and a build without -TrialUrl has no trial.
 # packaging/runtime/package-lock.json comes from `npm install --package-lock-only --ignore-scripts` on npmmirror (a
 # version there is on the official registry too, not always the other way), each entry's sha512 then checked against
 # the official registry; package-lock.win32.json is the same less the six office engine packages and their references.
-param([string]$Out = 'dist/windows', [string]$FeedUrl = '')
+param([string]$Out = 'dist/windows', [string]$FeedUrl = '', [string]$TrialUrl = '')
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Split-Path $PSScriptRoot)
 if ($FeedUrl -and $FeedUrl -notmatch '^https://') { throw '-FeedUrl 必须是 https 地址。' }
+if ($TrialUrl -and $TrialUrl -notmatch '^https://[^/]+$') { throw '-TrialUrl 必须是 https://主机[:端口]，不带路径。' }
 $package = Get-Content package.json -Raw | ConvertFrom-Json
 $version = $package.version
 $stage = Join-Path $Out 'stage'
@@ -31,7 +33,7 @@ Remove-Item -Recurse -Force (Join-Path $unpacked 'package/skins'), (Join-Path $u
 & $tar -czf $tgz -C $unpacked package
 
 Write-Host '2. 悬浮窗与 DSH 宿主的 Windows 锁文件'
-dotnet publish native/windows/Deepfall.Windows.csproj -c Release -o $stage "-p:DeepfallFeed=$FeedUrl" "-p:Version=$version"
+dotnet publish native/windows/Deepfall.Windows.csproj -c Release -o $stage "-p:DeepfallFeed=$FeedUrl" "-p:DeepfallTrial=$TrialUrl" "-p:Version=$version"
 Copy-Item packaging/runtime/package.json (Join-Path $stage 'runtime')
 Copy-Item packaging/runtime/package-lock.win32.json (Join-Path $stage 'runtime/package-lock.json')
 

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Resources;
 using System.Text;
 using Newtonsoft.Json;
@@ -28,6 +29,12 @@ namespace Deepfall
         public static string Log => Path.Combine(Home, "logs", "host.log");
         public static bool Inside(string path, string root) =>
             Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar).StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // What the build put into this program (packaging/build-windows.ps1): the source names no address.
+    static class Build
+    {
+        public static string Given(string key) => typeof(Build).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == key)?.Value ?? "";
     }
 
     // The interface's language. A sentence stays in Chinese where it is used and is its own key: the Chinese interface shows it as
@@ -63,6 +70,8 @@ namespace Deepfall
         public string Theme = Deepfall.Theme.Follow;
         // "system", "zh" or "en": a first start follows Windows; a file from before the choice stays in the Chinese it had.
         public string? Language;
+        // The maker chosen while the host was away, until it is back, even after a restart of the panel.
+        public string? Wanted;
         // The look on the desktop: "bluebell" (the default, for upgrades too), "capsule" or "skin:<id>"; whether the pet moves; where it was put.
         public string Appearance = "bluebell";
         public bool MascotAnimate = true;
@@ -284,7 +293,7 @@ namespace Deepfall
         { (Id, Name, Company, Target, Env, Check, Header, About, Links) = (id, name, company, Native.KeyTarget + target, env, check, header, about, links); }
 
         const string Bearer = "Authorization", KimiAbout = "用 Kimi 会员自带的 Key，算在会员额度里。";
-        public static readonly Maker[] All =
+        static readonly Maker[] own =
         {
             new Maker("deepseek", "DeepSeek", "DeepSeek", "", "DEEPSEEK_API_KEY", "https://api.deepseek.com/models", Bearer,
                 "默认用它，花得最少。填 DeepSeek 平台的 Key。", ("去 DeepSeek 平台拿 Key", "https://platform.deepseek.com/api_keys")),
@@ -296,6 +305,13 @@ namespace Deepfall
             new Maker("kimi", "Kimi", "Kimi", ".kimi", "DEEPFALL_KIMI_API_KEY", "https://api.kimi.com/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.com/code/console")),
             new Maker("kimi", "Kimi", "Kimi", ".kimi-intl", "DEEPFALL_KIMI_INTL_API_KEY", "https://api.kimi.ai/coding/v1/models", Bearer, KimiAbout, ("去 Kimi 会员页拿 Key", "https://www.kimi.ai/code/console")),
         };
+        // The trial: GPT through Deepfall's relay, with the pass an invite code was traded for in the key's place. Only a build
+        // with the relay's address has it, last in the table: nobody is put on it who did not choose it.
+        public static readonly string Relay = Build.Given("Trial");
+        public static readonly Maker Trial = new Maker("trial", "试用", "OpenAI", ".trial", "DEEPFALL_TRIAL_API_KEY", "", "", "有邀请码？填上直接用 GPT 6.2 Sol。");
+        public static readonly Maker[] All = Relay.Length > 0 ? own.Append(Trial).ToArray() : own;
+        // The first start offers it, but not where OpenAI does not serve.
+        public static bool Offered => Relay.Length > 0 && !(Native.Region() is "CN" or "HK" or "MO");
         public FormattableString Place => Target.EndsWith("-intl") ? $"海外" : (FormattableString)$"国内";   // which of Kimi's two
         public bool Stored => !string.IsNullOrEmpty(Native.ReadSecret(Target));
         // A maker by its id: of Kimi's two, the one with a key, else the first.
@@ -317,6 +333,6 @@ namespace Deepfall
         }
         // Before a child starts: none of these variables left over from the user's own environment, nor DSH's other address for
         // DeepSeek, which would get the DeepSeek key and the recordings.
-        public static void DropKeys(System.Collections.Specialized.StringDictionary env) { foreach (var m in All) env.Remove(m.Env); env.Remove("DEEPSEEK_BASE_URL"); }
+        public static void DropKeys(System.Collections.Specialized.StringDictionary env) { foreach (var m in own.Append(Trial)) env.Remove(m.Env); env.Remove("DEEPFALL_TRIAL_URL"); env.Remove("DEEPSEEK_BASE_URL"); }
     }
 }

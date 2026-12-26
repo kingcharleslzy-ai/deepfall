@@ -164,6 +164,11 @@ namespace Deepfall
             }
             finally { CredFree(p); }
         }
-        public static void DeleteSecret(string target) => CredDelete(target, Generic, 0);
+        // Whether it is gone, never stored included (ERROR_NOT_FOUND).
+        public static bool DeleteSecret(string target) => CredDelete(target, Generic, 0) || Marshal.GetLastWin32Error() == 1168;
+
+        // Windows' own "Country or region" (Settings › Time & language), as two letters; not the language's.
+        [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern int GetUserDefaultGeoName(StringBuilder name, int size);
+        public static string Region() { var name = new StringBuilder(16); GetUserDefaultGeoName(name, name.Capacity); return name.ToString(); }
     }
 }

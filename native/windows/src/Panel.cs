@@ -68,7 +68,7 @@ namespace Deepfall
         public JObject State = new JObject();
         // The model as the host's state has it: the maker in use and the one that recognises speech (null for none). A host from
         // before the choice names neither and runs on DeepSeek only. A choice made while the host is away waits for its next state.
-        string? wanted;
+        string? wanted { get => prefs.Wanted; set { if (prefs.Wanted == value) return; prefs.Wanted = value; prefs.Save(); } }
         public bool OneMaker => State.Count > 0 && State["models"] == null;
         public string? Vendor => !OneMaker ? (string?)State["vendor"] : State["provider"] != null || Maker.All[0].Stored ? "deepseek" : null;
         public string? Hears => OneMaker ? Vendor : (string?)State["voice"];
@@ -76,6 +76,9 @@ namespace Deepfall
         public string? ModelName => Vendor == null ? null : (string?)Model(Vendor)?["name"] ?? Maker.Of(Vendor)?.Name;
         public static readonly FormattableString NoSpeech = $"Kimi 不带语音识别，先打字吧。";
         public bool Deaf => Vendor == "kimi" && Hears == null;
+        public JObject? Trial => Vendor == "trial" ? State["trial"] as JObject : null;
+        // The trial is being left: said once the host is back.
+        bool leaving;
         public void Use(string id)
         {
             CancelVoice();   // what was said to one maker never goes to another
@@ -224,7 +227,7 @@ namespace Deepfall
             if (IsVisible && IsActive && voice != null) { Collapse(); return; }
             if (IsVisible && IsActive) { ToggleVoice(); return; }
             Toggle(true);
-            if (speech && !Deaf && voice == null) StartVoice();
+            if (voice == null && (speech && !Deaf || Spent)) StartVoice();
         }
 
         // ---- typing ----
@@ -265,8 +268,11 @@ namespace Deepfall
 
         // ---- voice: tap once, speak, pauses send ----
         void ToggleVoice() { if (voice != null) { CancelVoice(); Render(); } else StartVoice(); }
+        // The trial's time today is used up and nothing is under way: a new task cannot start, one at work goes on being told.
+        bool Spent => !CanStop && Deepfall.Trial.Spent(Trial);
         void StartVoice()
         {
+            if (Spent) { input.Focus(); Say(Deepfall.Trial.Tomorrow); return; }
             if (Deaf) { input.Focus(); Say(NoSpeech); return; }
             if (!speech) { Say($"语音还没准备好，等会儿再点麦克风。"); return; }
             if (!Voice.HasMicrophone()) { input.Focus(); Say($"没找到麦克风，直接打字跟我说吧。"); return; }
@@ -355,9 +361,11 @@ namespace Deepfall
                     TranscribeNext();
                     break;
                 case "state":
+                    var back = State.Count == 0;   // the first after a start
                     State = m; hostUp = true; Prep = null;
                     if (wanted is string want) { wanted = null; if (!OneMaker && want != Vendor) Use(want); }
                     settings?.Refresh();
+                    if (back && leaving) { leaving = false; _ = SayLeft(); }
                     break;
                 case "blocklist": Blocked = m["apps"] as JArray ?? new JArray(); settings?.Refresh(); break;
                 case "found": settings?.Found(m["items"] as JArray ?? new JArray()); break;
@@ -562,6 +570,20 @@ namespace Deepfall
         public void RestartHost() => RestartHost(null);
         // With the maker to run on once it is back, when a key was just saved for it.
         public void RestartHost(string? use) { wanted = use ?? wanted; Down(); Say($"正在重启后台…"); host.Restart(); }
+        // Out of the trial, its pass already deleted: the host gives the pass up with the relay and asks for a restart. A host that is
+        // away starts again without it, on a maker with a key.
+        public void Leave()
+        {
+            (leaving, wanted) = (true, hostUp ? null : Maker.All.FirstOrDefault(m => m.Stored)?.Id);
+            if (hostUp) host.Send(new { action = "leave" }); else RestartHost();
+        }
+        // The host's first answer can come before it has its keys, so a moment later.
+        async System.Threading.Tasks.Task SayLeft()
+        {
+            await System.Threading.Tasks.Task.Delay(2000);
+            Say(Vendor == null ? $"已退出试用。选一家填好 Key，就能接着用。" : (FormattableString)$"已退出试用，现在用的是 {ModelName}。");
+            settings?.Say(notice!);
+        }
         // Without a host: nothing it said still holds, and speech it was to recognise is dropped.
         void Down() { CancelVoice(); State = new JObject(); speech = hostUp = false; phase = "off"; settings?.Refresh(); }
         public void CancelPrepare() => host.Cancel();

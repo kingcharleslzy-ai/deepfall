@@ -17,11 +17,12 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <DebugType>embedded</DebugType>
     <PathMap>$(MSBuildProjectDirectory)=.</PathMap>
-    <!-- The update feed comes from the build (packaging/build-windows.ps1 -FeedUrl); the source names none. -->
+    <!-- The update feed and the trial's address come from the build (packaging/build-windows.ps1 -FeedUrl, -TrialUrl); the source names neither. -->
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="tests/**" />
     <AssemblyMetadata Include="Feed" Value="$(DeepfallFeed)" />
+    <AssemblyMetadata Include="Trial" Value="$(DeepfallTrial)" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />

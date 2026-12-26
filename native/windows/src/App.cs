@@ -23,8 +23,8 @@ namespace Deepfall
         static void Main()
         {
             // Uninstall removes the install folder and this install's sign-in entry only; the data folder stays, as the Mac keeps the
-            // user's choices, and so does the runtime another copy may share (the settings say where it is).
-            VelopackApp.Build().OnBeforeUninstallFastCallback(_ => Autostart.Release()).Run();
+            // user's choices, and so does the runtime another copy may share (the settings say where it is). The trial's pass goes.
+            VelopackApp.Build().OnBeforeUninstallFastCallback(_ => { Autostart.Release(); Native.DeleteSecret(Maker.Trial.Target); }).Run();
             using var single = new Mutex(true, @"Local\Deepfall.Panel", out var first);
             using var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Deepfall.Show");
             if (!first) { show.Set(); return; }
@@ -76,7 +76,7 @@ namespace Deepfall
     // Velopack's own check, download and apply-and-restart. The feed URL is set at build time; none in the source.
     static class Updates
     {
-        static readonly string Feed = Assembly.GetExecutingAssembly().GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "Feed")?.Value ?? "";
+        static readonly string Feed = Build.Given("Feed");
         static UpdateInfo? ready;
         public static bool Pending => ready != null;
         public static string Version => Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
