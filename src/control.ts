@@ -44,6 +44,8 @@ type Step = {
   generating?: boolean
   retried?: boolean
   waiting?: boolean
+  // Since when the vendor cannot be reached: the start of the first attempt in vain.
+  away?: number
 }
 // One root cua_run_code call: its last dispatched input and the last target
 // it addressed at all, for the summary appended after input or an error, and
@@ -674,11 +676,23 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
   }
 
   const working = (model?: { provider: string, model: string }) => `${vendorOf(model)?.short} 正在处理当前指令。`
+  // Waiting for the vendor, and at work again.
+  const hold = (s: Control, text: string) => { show(s, 'active', text); trace(s.agent, { beat: text }) }
+  const resume = (s: Control) => { show(s, 'active', working(s.agent.model.current())); trace(s.agent, { beat: s.said ?? '正在处理…' }) }
+  // A vendor out of reach is given up after about half a minute: all DSH's attempts when each is refused at once, three when each waits Node's 10 s.
+  const reach = 25_000
   // DSH's retry goes by this code and this wait: a rate limit is waited out, an empty account or a request too large for it is not.
-  const sorted = (chunk: StreamChunk): StreamChunk => {
-    if (chunk.type !== 'finish' || chunk.reason.kind !== 'error') return chunk
-    const { failure } = chunk.reason, { fault, wait: after } = faultOf(failure)
-    return { ...chunk, reason: { kind: 'error', failure: { ...failure, ...fault === 'rate' && { code: 'RATE_LIMIT', ...after && { providerRetryAfterMs: after } }, ...fault === 'quota' && { code: 'QUOTA' }, ...fault === 'size' && failure.code === 'RATE_LIMIT' && { code: 'INVALID_REQUEST' } } } }
+  // from: when this attempt started, if nothing of an answer came.
+  const sorted = (chunk: StreamChunk, step: Step, from?: number): StreamChunk => {
+    if (chunk.type === 'usage') return chunk
+    if (chunk.type !== 'finish' || chunk.reason.kind !== 'error') { delete step.away; return chunk }
+    let { failure } = chunk.reason
+    // DeepSeek's adapter says the same of an answer that broke off.
+    if (!from && faultOf(failure).fault === 'away') failure = { ...failure, message: failure.message + ' midway' }
+    const { fault, wait: after } = faultOf(failure)
+    if (fault === 'away') step.away ??= from
+    else delete step.away
+    return { ...chunk, reason: { kind: 'error', failure: { ...failure, ...fault === 'rate' && { code: 'RATE_LIMIT', ...after && { providerRetryAfterMs: after } }, ...fault === 'quota' && { code: 'QUOTA' }, ...fault === 'size' && failure.code === 'RATE_LIMIT' && { code: 'INVALID_REQUEST' }, ...step.away && Date.now() - step.away > reach && { code: 'UNREACHABLE' } } } }
   }
   // A failed task in the user's words: the vendor's own reason where it gave one.
   const failed = (agent: Agent, error?: LlmFailure) => {
@@ -734,7 +748,8 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     const live = () => current === s && s.step === step && !step.signal.aborted
     const expire = () => {
       if (!live()) return
-      s.deadline = (step.generating ? '操作指令没收全' : '下一步想太久了') + '，我先停一下。你看看做到哪了，再跟我说怎么接着来。'
+      // Every vendor sends its thinking as it goes: half a minute without a word is a silent vendor, not a long thought.
+      s.deadline = (step.generating ? '操作指令没收全，我先停一下。' : Date.now() - heard > 30_000 ? complaint(vendorOf(options)!, { fault: 'quiet' }) : '下一步想太久了，我先停一下。') + '你看看做到哪了，再跟我说怎么接着来。'
       void halt(s)
     }
     const remaining = () => Math.max(1, step.started! + budget + (step.generating ? 12000 : 0) - Date.now())
@@ -744,6 +759,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     let retry: AbortController | undefined
     let held: StreamChunk[] = []
     let decided = false, late = false
+    let from: number | undefined = Date.now(), heard = from
     let pause: ReturnType<typeof setTimeout> | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let reply = ''
@@ -775,7 +791,8 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
             retry = new AbortController()
             source = ctx.llm.stream({ ...options, signal: AbortSignal.any([step.signal, retry.signal]) })[Symbol.asyncIterator]()
             held = []
-            step.started = Date.now()
+            step.started = heard = Date.now()
+            if (!from) from = heard
             continue
           }
           late = true
@@ -783,10 +800,15 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
           r = await pending
         }
         if (r.done) break
-        let chunks = [r.value]
+        heard = Date.now()
+        // A usage count comes before a failure too, and is no answer.
+        if (r.value.type !== 'finish' && r.value.type !== 'usage') from = undefined
+        const { away } = step, value = sorted(r.value, step, from)
+        if (away && !step.away && live()) resume(s)
+        let chunks = [value]
         if (!decided) {
-          held.push(r.value)
-          if (!decisive(r.value)) continue
+          held.push(value)
+          if (!decisive(value)) continue
           decided = true
           chunks = held
           held = []
@@ -814,7 +836,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
             // Still only the start of the silent receipt: no bubble to flash and vanish.
             if (!maybeSilent(reply)) notify(s.agent, s.view, s.teach ? unmark(reply) : reply)
           }
-          yield sorted(chunk)
+          yield chunk
         }
       }
       for (const chunk of held) yield chunk
@@ -1389,16 +1411,17 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     }
     // A rate limit's wait is the vendor's, not this decision's thinking time.
     if (event.type === 'llm/retry' && event.data.failure.code === 'RATE_LIMIT' && s.step) {
-      const { delayMs } = event.data, text = `${vendorOf(s.agent.model.current())?.brand} 嫌请求太密，等 ${Math.ceil(delayMs / 1000)} 秒接着做。`
+      const { delayMs } = event.data
       if (s.step.started) s.step.started += delayMs
       expLog('rate-limit', { delayMs })
       // A second's wait is over before it is read.
-      if (delayMs > 1500) { s.step.waiting = true; show(s, 'active', text); trace(s.agent, { beat: text }) }
+      if (delayMs > 1500) { s.step.waiting = true; hold(s, `${vendorOf(s.agent.model.current())?.brand} 嫌请求太密，等 ${Math.ceil(delayMs / 1000)} 秒接着做。`) }
     }
+    // This one stays through the next attempts, until one is answered.
+    if (event.type === 'llm/retry' && s.step?.away) hold(s, `连不上 ${vendorOf(s.agent.model.current())?.company}，再试一下…`)
     if (event.type === 'llm/retry-started' && s.step?.waiting) {
       delete s.step.waiting
-      show(s, 'active', working(s.agent.model.current()))
-      trace(s.agent, { beat: s.said ?? '正在处理…' })
+      resume(s)
     }
     if (event.type !== 'turn/end') return
     delete s.progress

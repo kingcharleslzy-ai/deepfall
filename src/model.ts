@@ -80,7 +80,7 @@ export function level(vendor: Vendor, picked: Thinking) {
 
 // What a vendor's refusal means, from its own words: DSH's codes take Google's per-minute limit for an empty account and
 // Kimi's used-up membership for a rate limit, and only read a wait from headers, where Google writes it in the body.
-export type Fault = 'key' | 'region' | 'quota' | 'rate' | 'size' | 'denied'
+export type Fault = 'key' | 'region' | 'quota' | 'rate' | 'size' | 'denied' | 'away' | 'quiet'
 export function faultOf({ message, code, status, providerRetryAfterMs }: LlmFailure): { fault?: Fault, wait?: number } {
   const says = (words: RegExp) => words.test(message)
   const written = /"retryDelay":\s*"([\d.]+)s"|\b(?:retry|try again) (?:in|after) ([\d.]+) ?s(?:econds?)?\b/i.exec(message)
@@ -92,7 +92,11 @@ export function faultOf({ message, code, status, providerRetryAfterMs }: LlmFail
   if (written || code === 'RATE_LIMIT') return { fault: 'rate', wait }
   if (code === 'QUOTA') return { fault: 'quota' }
   if (status === 401 || says(/API_KEY_INVALID/)) return { fault: 'key' }
-  return status === 403 ? { fault: 'denied' } : {}
+  if (status === 403) return { fault: 'denied' }
+  // No answer at all, in the words of each vendor's client; any other broken connection had begun to answer. DeepSeek keeps
+  // a waiting line busy, so 12 s without a byte is no connection: a request cut short before it hides Node's own 10 s.
+  if (/^(?:Connection error|fetch failed|Request timed out\.: Connect Timeout)|^DeepSeek Messages (?:transport failed|stream idle timeout)$/.test(message)) return { fault: 'away' }
+  return code === 'TRANSPORT' || code === 'TIMEOUT' ? { fault: 'quiet' } : {}
 }
 const lasting = (ms: number) => ms <= 90_000 ? `${Math.ceil(ms / 1000)} 秒` : ms <= 90 * 60_000 ? `${Math.ceil(ms / 60_000)} 分钟` : `${Math.ceil(ms / 3_600_000)} 小时`
 export const complaint = ({ company, pay }: Vendor, { fault, wait }: { fault: Fault, wait?: number }) => ({
@@ -102,6 +106,8 @@ export const complaint = ({ company, pay }: Vendor, { fault, wait }: { fault: Fa
   rate: wait && wait > longest ? `${company} 限速了，要等 ${lasting(wait)}才能接着用。` : `${company} 嫌请求太密了，过一两分钟再来。`,
   size: `这一步带的内容太大，${company} 没收。换个小点的窗口，或者开个新对话再试。`,
   denied: `被 ${company} 拒绝了，去它的平台看看这把 Key 的权限。`,
+  away: `连不上 ${company}，检查一下网络再试。`,
+  quiet: `${company} 半天没回应，过会儿再试。`,
 })[fault]
 
 // Only inspect routing fields. DSH owns credentials and makes all model calls.

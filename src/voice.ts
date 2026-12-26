@@ -45,7 +45,7 @@ export function installVoices(ctx: Context) {
   })
 }
 const recognizer = ({ id, voice }: Vendor) => voice.path ? brandString<SpeechProviderId>(`deepfall-${id}`) : undefined
-const codes: Record<Exclude<Fault, 'size'>, SpeechFailureCode> = { key: 'api-key-invalid', region: 'service-unavailable', quota: 'quota-exceeded', rate: 'rate-limited', denied: 'api-key-invalid' }
+const codes: Record<Exclude<Fault, 'size'>, SpeechFailureCode> = { key: 'api-key-invalid', region: 'service-unavailable', quota: 'quota-exceeded', rate: 'rate-limited', denied: 'api-key-invalid', away: 'service-unavailable', quiet: 'timeout' }
 async function ask(ctx: Context, vendor: Vendor, audio: Uint8Array, signal: AbortSignal) {
   const { voice: { model, path }, routes: [route] } = vendor, started = performance.now()
   const fail = (code: SpeechFailureCode, text = failures[code]!) => new SpeechTranscriptionError(code, text)
