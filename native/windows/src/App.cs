@@ -23,8 +23,9 @@ namespace Deepfall
         static void Main()
         {
             // Uninstall removes the install folder and this install's sign-in entry only; the data folder stays, as the Mac keeps the
-            // user's choices, and so does the runtime another copy may share (the settings say where it is). The trial's pass goes.
-            VelopackApp.Build().OnBeforeUninstallFastCallback(_ => { Autostart.Release(); Native.DeleteSecret(Maker.Trial.Target); }).Run();
+            // user's choices, and so does the runtime another copy may share (the settings say where it is). The trial's pass goes
+            // with a build that has the trial: without it, the pass is another copy's.
+            VelopackApp.Build().OnBeforeUninstallFastCallback(_ => { Autostart.Release(); if (Maker.Relay.Length > 0) Native.DeleteSecret(Maker.Trial.Target); }).Run();
             using var single = new Mutex(true, @"Local\Deepfall.Panel", out var first);
             using var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Deepfall.Show");
             if (!first) { show.Set(); return; }
