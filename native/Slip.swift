@@ -9,7 +9,7 @@ struct Act {
     // A broken entry is shown greyed: never run, rewritten or deleted by itself.
     init?(_ value: Any) {
         guard let d = value as? [String: Any], let id = d["id"] as? String, let name = d["name"] as? String, let text = d["text"] as? String,
-              let run = d["run"] as? Bool, Quick.width(name) <= 24, !text.isEmpty, !run || (text.count <= 2000 && !Quick.norm(name).isEmpty) else { return nil }
+              let run = d["run"] as? Bool, Quick.width(Quick.norm(name)) <= 24, !text.isEmpty, !run || (text.count <= 2000 && !Quick.norm(name).isEmpty) else { return nil }
         (self.id, self.name, self.text, self.run) = (id, name, text, run)
     }
 }
