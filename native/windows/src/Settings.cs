@@ -323,6 +323,7 @@ namespace Deepfall
             if (m.Id == panel.Vendor && m.Stored) picked = null;   // the page follows the host again
             Model();
         }
+        static readonly FormattableString NotSaved = $"没存上，再试一次。";   // Credential Manager refused; what was in use stays
         // A place for an invite code, with what goes through the relay said beside it. Enter counts as the button.
         (Ui.Card card, Ui.TextBox code, Ui.Button start) Invite(UIElement head, Ui.Button other)
         {
@@ -346,9 +347,9 @@ namespace Deepfall
             var (pass, said) = await Trial.Redeem(value);
             if (mine != asking) return;
             trading = 0;
-            if (pass != null)
+            if (pass != null && !Native.SaveSecret(Maker.Trial.Target, pass)) said = NotSaved;
+            else if (pass != null)
             {
-                Native.SaveSecret(Maker.Trial.Target, pass);
                 box.Text = "";
                 invite.Visibility = welcome.Visibility = Visibility.Collapsed;
                 picked = Maker.Trial;
@@ -499,7 +500,7 @@ namespace Deepfall
             catch { if (mine == asking) Say($"连不上 {m.Company}，检查一下网络再试。"); return; }
             if (mine != asking) return;
             if (m.Refusal(code, body) is FormattableString why) { Say(why); return; }
-            Native.SaveSecret(m.Target, value);
+            if (!Native.SaveSecret(m.Target, value)) { Say(NotSaved); return; }
             foreach (var other in Maker.All) if (other.Id == m.Id && other != m) Native.DeleteSecret(other.Target);
             key.Password = "";
             Say($"验证通过，已保存，后台正在用新密钥重启。");

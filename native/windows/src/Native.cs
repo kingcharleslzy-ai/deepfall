@@ -140,7 +140,8 @@ namespace Deepfall
         [DllImport("advapi32")] static extern void CredFree(IntPtr buffer);
         const int Generic = 1, LocalMachine = 2;
         public const string KeyTarget = "Deepfall/DeepSeekApiKey";
-        public static void SaveSecret(string target, string secret)
+        // Whether it is stored: Credential Manager can refuse.
+        public static bool SaveSecret(string target, string secret)
         {
             var bytes = Encoding.UTF8.GetBytes(secret);
             var blob = Marshal.AllocHGlobal(bytes.Length);
@@ -148,7 +149,7 @@ namespace Deepfall
             {
                 Marshal.Copy(bytes, 0, blob, bytes.Length);
                 var c = new Credential { Type = Generic, TargetName = target, BlobSize = bytes.Length, Blob = blob, Persist = LocalMachine, UserName = "Deepfall" };
-                if (!CredWrite(ref c, 0)) throw new Win32Exception();
+                return CredWrite(ref c, 0);
             }
             finally { Marshal.FreeHGlobal(blob); }
         }
