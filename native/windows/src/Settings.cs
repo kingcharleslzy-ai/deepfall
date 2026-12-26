@@ -49,7 +49,7 @@ namespace Deepfall
         int trading;   // that one while it is an invite code's: any maker picked meanwhile ends it
         // The runtime's preparation (or a failure to start) as the status line has it, with cancel and retry.
         readonly TextBlock prep = Note(""), prepAbout = Small("");
-        readonly Ui.CardControl prepCard;
+        readonly Ui.CardControl prepCard, connection;
         readonly StackPanel blocked = new StackPanel(), found = new StackPanel();
         readonly Ui.TextBox search = new Ui.TextBox { PlaceholderText = Lang.Of("输入应用名，如 计算器、记事本"), Icon = Look.Icon(Ui.SymbolRegular.Search24), Height = 36, VerticalContentAlignment = VerticalAlignment.Center };
         readonly Ui.InfoBar note = new Ui.InfoBar { IsOpen = false, IsClosable = true, Severity = Ui.InfoBarSeverity.Informational, Margin = new Thickness(28, 0, 28, 16) };
@@ -152,7 +152,8 @@ namespace Deepfall
                 Row(Act("取消", panel.CancelPrepare), Act("重试", panel.RestartHost)));
             ((StackPanel)prepCard.Header!).Children.Add(prepAbout);
             ((StackPanel)prepCard.Header!).Children.Add(prep);
-            Page("account", "模型", Ui.SymbolRegular.BrainCircuit24, invite, welcome, prepCard, makerCard, thinkingCard, keyCard, trialCard, Card(Ui.SymbolRegular.PlugConnected24, "连接状态", null, account), guide);
+            connection = Card(Ui.SymbolRegular.PlugConnected24, "连接状态", null, account);
+            Page("account", "模型", Ui.SymbolRegular.BrainCircuit24, invite, welcome, prepCard, makerCard, thinkingCard, keyCard, trialCard, connection, guide);
             var find = Act("查找", Find, true);
             find.Height = 36;
             find.Margin = new Thickness(8, 0, 0, 0);
@@ -302,7 +303,8 @@ namespace Deepfall
             foreach (var (choice, button) in levels) (button.Visibility, button.IsChecked) = (has.Contains(choice) ? Visibility.Visible : Visibility.Collapsed, choice == (string?)panel.State["thinking"]);
             thinkingNote.Text = Lang.Of(has.Contains("off") ? "默认关闭，做简单小事更快；复杂任务调高更容易做完。切换会开启新对话。" : "默认是低，这家的模型关不掉思考。切换会开启新对话。");
             var now = Maker.Of(panel.Vendor);
-            account.Text = note ? Lang.T(Trial.Status(panel.Trial)) : now == null ? Lang.Of(unread ? "还没连上模型。" : trial && m.Stored ? "试用开好了，后台起来就能用。" : Maker.All.Any(x => x.Stored && x != Maker.Trial) ? "Key 已存好，后台起来就能用。" : "还没连上模型。")
+            connection.Visibility = note ? Visibility.Collapsed : Visibility.Visible;   // the trial's own card says why already
+            account.Text = now == null ? Lang.Of(unread ? "还没连上模型。" : trial && m.Stored ? "试用开好了，后台起来就能用。" : Maker.All.Any(x => x.Stored && x != Maker.Trial) ? "Key 已存好，后台起来就能用。" : "还没连上模型。")
                 : now == Maker.Trial ? Lang.T($"已连接：{Lang.Of(now.Name)}，{panel.ModelName}") : Lang.T($"已连接：{now.Name}，{(now.Stored ? Lang.Of("专用 API Key（存在 Windows 凭据管理器）") : (string?)panel.State["provider"] ?? Lang.Of("本机登录"))}");
             hears.Text = Lang.T(panel.Hears != null ? $"说话由 {Maker.Of(panel.Hears == "trial" ? "openai" : panel.Hears)?.Name} 识别。" : panel.Deaf ? PanelWindow.NoSpeech : null);
             hears.Visibility = hears.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
