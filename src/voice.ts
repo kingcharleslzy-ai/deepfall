@@ -45,14 +45,14 @@ export function installVoices(ctx: Context) {
   })
 }
 const recognizer = ({ id, voice }: Vendor) => voice.path ? brandString<SpeechProviderId>(`deepfall-${id}`) : undefined
-const codes: Record<Fault, SpeechFailureCode> = { key: 'api-key-invalid', region: 'service-unavailable', quota: 'quota-exceeded', rate: 'rate-limited', denied: 'api-key-invalid' }
+const codes: Record<Exclude<Fault, 'size'>, SpeechFailureCode> = { key: 'api-key-invalid', region: 'service-unavailable', quota: 'quota-exceeded', rate: 'rate-limited', denied: 'api-key-invalid' }
 async function ask(ctx: Context, vendor: Vendor, audio: Uint8Array, signal: AbortSignal) {
   const { voice: { model, path }, routes: [route] } = vendor, started = performance.now()
   const fail = (code: SpeechFailureCode, text = failures[code]!) => new SpeechTranscriptionError(code, text)
   let audioSeconds: number
   try { audioSeconds = validateWave(audio, 120) } catch { throw fail('invalid-audio') }
   const key = (await ctx.get('credentials')?.resolve(brandString<CredentialRef>(route!.key!)))?.value
-  if (!key) throw fail('api-key-invalid', complaint(vendor, 'key'))
+  if (!key) throw fail('api-key-invalid', complaint(vendor, { fault: 'key' }))
   // OpenAI takes the file in a form, as bytes: undici's FormData rejects unhandled when an upload is cancelled. Google
   // takes it in JSON, and would keep the recording for its later turns unless told not to.
   const form = path!.startsWith('/audio/'), edge = `deepfall-${randomUUID()}`
@@ -71,8 +71,8 @@ async function ask(ctx: Context, vendor: Vendor, audio: Uint8Array, signal: Abor
     throw fail(late.aborted ? 'timeout' : 'service-unavailable')
   }
   if (status !== 200) {
-    const { fault } = faultOf({ message: reply, code: status === 429 ? 'RATE_LIMIT' : '', status })
-    throw fault ? fail(codes[fault], complaint(vendor, fault)) : fail(status === 400 || status === 413 ? 'invalid-audio' : 'service-error')
+    const { fault, wait } = faultOf({ message: reply, code: status === 429 ? 'RATE_LIMIT' : '', status })
+    throw fault && fault !== 'size' ? fail(codes[fault], complaint(vendor, { fault, wait })) : fail(status === 400 || fault ? 'invalid-audio' : 'service-error')
   }
   type Reply = { text?: string, steps?: { type: string, content?: { type: string, text?: string }[] }[] }
   let said: Reply

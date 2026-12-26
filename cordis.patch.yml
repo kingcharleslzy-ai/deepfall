@@ -27,7 +27,7 @@
 # Deepfall's own settings never need DSH's live reload of hand-edited profile files, which can hold a stop during startup for 5 s.
 - id: hmr
   disabled: true
-# Bound an idle model connection only; local actions and approvals are not timed.
+# Bound an idle model connection only; local actions and approvals are not timed. A rate limit's own wait is kept up to a minute.
 # The address is the official one whatever DEEPSEEK_BASE_URL is inherited: speech and web search follow these two rows as well.
 - id: llm-deepseek
   config:
@@ -37,6 +37,7 @@
     retryPolicy:
       mode: normal
       maxRetries: 1
+      backoff: { maxDelayMs: 60000 }
 - id: llm-deepseek-account
   config:
     baseURL: https://api.deepseek.com/anthropic
@@ -45,3 +46,4 @@
     retryPolicy:
       mode: normal
       maxRetries: 1
+      backoff: { maxDelayMs: 60000 }

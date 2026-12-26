@@ -80,24 +80,27 @@ export function level(vendor: Vendor, picked: Thinking) {
 
 // What a vendor's refusal means, from its own words: DSH's codes take Google's per-minute limit for an empty account and
 // Kimi's used-up membership for a rate limit, and only read a wait from headers, where Google writes it in the body.
-export type Fault = 'key' | 'region' | 'quota' | 'rate' | 'denied'
+export type Fault = 'key' | 'region' | 'quota' | 'rate' | 'size' | 'denied'
 export function faultOf({ message, code, status, providerRetryAfterMs }: LlmFailure): { fault?: Fault, wait?: number } {
   const says = (words: RegExp) => words.test(message)
   const written = /"retryDelay":\s*"([\d.]+)s"|\b(?:retry|try again) (?:in|after) ([\d.]+) ?s(?:econds?)?\b/i.exec(message)
   const wait = written ? Math.ceil(Number(written[1] ?? written[2]) * 1000) : providerRetryAfterMs
   if (says(/unsupported_country_region_territory|\blocation is not supported\b/i)) return { fault: 'region' }
-  if (status === 402 || says(/insufficient[\s_]quota|\busage limit\b|\bbalance is insufficient\b|\bcredits are depleted\b|\brequest too large\b|\blimit: 0\b/i)) return { fault: 'quota' }
-  // A longer wait than DSH keeps is a day's or a month's allowance, used up.
-  if (written || code === 'RATE_LIMIT') return wait && wait > longest ? { fault: 'quota' } : { fault: 'rate', wait }
+  if (status === 402 || says(/insufficient[\s_]quota|\busage limit\b|\bbalance is insufficient\b|\bcredits are depleted\b|\blimit: 0\b/i)) return { fault: 'quota' }
+  // OpenAI says so with a rate limit's code when one request alone is over the minute's allowance: waiting never helps.
+  if (status === 413 || says(/\brequest too large\b/i)) return { fault: 'size' }
+  if (written || code === 'RATE_LIMIT') return { fault: 'rate', wait }
   if (code === 'QUOTA') return { fault: 'quota' }
   if (status === 401 || says(/API_KEY_INVALID/)) return { fault: 'key' }
   return status === 403 ? { fault: 'denied' } : {}
 }
-export const complaint = ({ company, pay }: Vendor, fault: Fault) => ({
+const lasting = (ms: number) => ms <= 90_000 ? `${Math.ceil(ms / 1000)} 秒` : ms <= 90 * 60_000 ? `${Math.ceil(ms / 60_000)} 分钟` : `${Math.ceil(ms / 3_600_000)} 小时`
+export const complaint = ({ company, pay }: Vendor, { fault, wait }: { fault: Fault, wait?: number }) => ({
   key: `${company} 不认这把 Key，看看是不是没复制全，或者已经删掉了。`,
   region: `${company} 说你现在的网络所在地区用不了，换个网络再试。`,
   quota: `${company} 那边的余额或额度不够了，去 ${pay}看看。`,
-  rate: `${company} 嫌请求太密了，过一两分钟再来。`,
+  rate: wait && wait > longest ? `${company} 限速了，要等 ${lasting(wait)}才能接着用。` : `${company} 嫌请求太密了，过一两分钟再来。`,
+  size: `这一步带的内容太大，${company} 没收。换个小点的窗口，或者开个新对话再试。`,
   denied: `被 ${company} 拒绝了，去它的平台看看这把 Key 的权限。`,
 })[fault]
 

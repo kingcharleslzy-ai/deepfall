@@ -674,18 +674,18 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
   }
 
   const working = (model?: { provider: string, model: string }) => `${vendorOf(model)?.short} 正在处理当前指令。`
-  // DSH's retry goes by this code and this wait: a rate limit is waited out, an empty account is not.
+  // DSH's retry goes by this code and this wait: a rate limit is waited out, an empty account or a request too large for it is not.
   const sorted = (chunk: StreamChunk): StreamChunk => {
     if (chunk.type !== 'finish' || chunk.reason.kind !== 'error') return chunk
     const { failure } = chunk.reason, { fault, wait: after } = faultOf(failure)
-    return { ...chunk, reason: { kind: 'error', failure: { ...failure, ...fault === 'rate' && { code: 'RATE_LIMIT', ...after && { providerRetryAfterMs: after } }, ...fault === 'quota' && { code: 'QUOTA' } } } }
+    return { ...chunk, reason: { kind: 'error', failure: { ...failure, ...fault === 'rate' && { code: 'RATE_LIMIT', ...after && { providerRetryAfterMs: after } }, ...fault === 'quota' && { code: 'QUOTA' }, ...fault === 'size' && failure.code === 'RATE_LIMIT' && { code: 'INVALID_REQUEST' } } } }
   }
   // A failed task in the user's words: the vendor's own reason where it gave one.
   const failed = (agent: Agent, error?: LlmFailure) => {
-    const model = agent.model.current(), vendor = vendorOf(model), fault = error && faultOf(error).fault
+    const model = agent.model.current(), vendor = vendorOf(model), { fault, wait } = error ? faultOf(error) : {}
     // The DeepSeek sign-in has no key to complain about.
     return vendor && fault && (fault !== 'key' || vendor.routes.some(r => r.provider === model!.provider && r.key))
-      ? complaint(vendor, fault) + '这次先停在这儿。' : '这次没做完，中途出了岔子。你看下做到哪了，再让我接着来。'
+      ? complaint(vendor, { fault, wait }) + '这次先停在这儿。' : '这次没做完，中途出了岔子。你看下做到哪了，再让我接着来。'
   }
 
   // Use the native stream routing point. Only this turn's exact session and
