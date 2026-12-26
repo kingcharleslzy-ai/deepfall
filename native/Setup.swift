@@ -16,6 +16,7 @@ final class Setup: ObservableObject {
         var header = "Authorization"
         // The id the host knows: both Kimi sides are one choice.
         var maker: String { id == "kimi-intl" ? "kimi" : id }
+        var side: String { id == "kimi-intl" ? "海外" : "国内" }
         var item: String { id == "deepseek" ? Setup.service : Setup.service + "." + id }
     }
     static let vendors = [
@@ -66,6 +67,8 @@ final class Setup: ObservableObject {
     var pickHotkey: (Int) -> Void = { _ in }
     var tryPrompt: (String) -> Void = { _ in }
     var installed: (Bool) -> Void = { _ in }
+    // Just before the host is restarted from the login item: the microphone closes.
+    var restarting: () -> Void = {}
     var hotkeys = [String]()
     @Published var install: Install
     @Published var progress = 0.0
@@ -82,6 +85,9 @@ final class Setup: ObservableObject {
     @Published var host = [String: Any]() { didSet { tell() } }
     var models: [[String: Any]]? { host["models"] as? [[String: Any]] }
     var vendor: String? { host["vendor"] as? String }
+    // The same by vendor id: the host still holds the Kimi key it started with, whichever side was stored since.
+    var using: String? { vendor == "kimi" && startedAbroad ? "kimi-intl" : vendor }
+    private var startedAbroad = false
     var older: Bool { !host.isEmpty && models == nil }
     func ready(_ maker: String) -> Bool { models?.contains { $0["id"] as? String == maker && $0["ready"] as? Bool == true } ?? false }
     func model(_ maker: String?) -> String? { models?.first { $0["id"] as? String == maker }?["name"] as? String }
@@ -102,7 +108,10 @@ final class Setup: ObservableObject {
     @Published var abroad = false
     var maker: String { older ? "deepseek" : wanted ?? vendor ?? "deepseek" }
     var shown: Vendor { Setup.vendors.first { $0.id == (maker == "kimi" && abroad ? "kimi-intl" : maker) } ?? Setup.vendors[0] }
-    func connected(_ maker: String) -> Bool { maker == "deepseek" ? account != nil : Setup.vendors.contains { $0.maker == maker && saved.contains($0.id) } }
+    // The DeepSeek key counts only while it is in the keychain: the preference outlives a deleted one.
+    func connected(_ maker: String) -> Bool { maker == "deepseek" && account == "daily" || Setup.vendors.contains { $0.maker == maker && saved.contains($0.id) } }
+    // Kimi's other side, when that is the one in use or stored.
+    func otherSide(_ v: Vendor) -> Vendor? { Setup.vendors.first { $0.maker == v.maker && $0.id != v.id && (using == $0.id || saved.contains($0.id)) } }
     // The vendor onboarding goes on with: the one on show, else the one in use, else the first connected.
     var chosen: Vendor? {
         ([maker, vendor].compactMap { $0 } + Setup.vendors.map(\.maker)).first(where: connected).flatMap { id in Setup.vendors.first { $0.id == id } }
@@ -138,6 +147,7 @@ final class Setup: ObservableObject {
         // Only asks whether the items exist; reading a value would prompt.
         saved = Set(Setup.vendors.filter { Setup.run("/usr/bin/security", ["find-generic-password", "-s", $0.item]) == 0 }.map(\.id))
         abroad = saved.contains("kimi-intl")
+        startedAbroad = abroad
         if account == nil, saved.contains("deepseek") { account = "key" }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.refresh()
@@ -247,6 +257,7 @@ final class Setup: ObservableObject {
     var registered: Bool { bridged && fresh.isEmpty && (Setup.agent["DEEPFALL_KEYCHAIN_SERVICE"] == Setup.service) == (account == "key") }
     // Writes the login item with the chosen account; launchd (re)starts the host from it.
     func activate(_ done: @escaping (Bool) -> Void) {
+        restarting()
         var env = ProcessInfo.processInfo.environment.merging(Setup.agent) { $1 }
         env["DEEPFALL_NODE_DIR"] = node ?? Setup.agent["DEEPFALL_NODE_DIR"]
         if !keepAccount { env["DEEPFALL_KEYCHAIN_SERVICE"] = account == "key" ? Setup.service : nil }

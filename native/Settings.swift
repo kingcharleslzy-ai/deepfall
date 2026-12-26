@@ -266,7 +266,6 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
 struct SettingsView: View {
     @ObservedObject var model: Settings
     @ObservedObject var setup: Setup
-    @State private var keyText = ""
     @State private var confirming = false
     @State private var copied = false
     @AppStorage("hint.noMic") private var noMicHint = true
@@ -353,7 +352,7 @@ struct SettingsView: View {
                     ForEach(Setup.vendors.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
                 }.pickerStyle(.segmented)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) { dot(setup.vendor == v.maker); Text(standing(v)) }
+                    HStack(spacing: 6) { dot(setup.using == v.id); Text(standing(v)) }
                     caption(v.about)
                     if let voice = spoken(v) { caption(voice) }
                 }
@@ -363,16 +362,13 @@ struct SettingsView: View {
         Section {
             if v.maker == "kimi" { KimiSide(setup: setup) }
             HStack {
-                SecureField("", text: $keyText, prompt: Text("粘贴 \(v.name) 的 Key（⌘V）")).labelsHidden()
-                    .textFieldStyle(.roundedBorder).onSubmit { setup.verify(keyText, v) }
-                Button("验证并保存") { setup.verify(keyText, v) }.disabled(keyText.isEmpty || key == .checking)
+                KeyField(setup: setup, vendor: v, prompt: "粘贴 \(v.name) 的 Key（⌘V）").id(v.id)
             }
             KeyLine(key: key, company: v.company, saved: setup.fresh.contains(v.id) ? "Key 已存入钥匙串，重启后台后生效" : "Key 已存入钥匙串")
             VendorLinks(vendor: v)
         } header: { Text(setup.saved.contains(v.id) ? "替换 API Key" : "API Key") } footer: {
             caption("先调一次免费的模型列表接口验证，通过后才写进本机钥匙串。" + (v.maker == "kimi" ? "国内和海外的 Key 不通用，只留最后存的那把。" : ""))
         }
-        .onChange(of: v.id) { keyText = "" }
         if v.id == "deepseek", setup.dailyLogin {
             Section {
                 LabeledContent {
@@ -399,7 +395,11 @@ struct SettingsView: View {
         model.restart()
     }
     func standing(_ v: Setup.Vendor) -> String {
-        if setup.vendor == v.maker { return "正在用 " + (setup.model(v.maker) ?? v.name) }
+        if setup.using == v.id { return "正在用 " + (setup.model(v.maker) ?? v.name) }
+        if let other = setup.otherSide(v) {
+            return (setup.using == other.id ? "现在用的是" : "存的是") + other.side + "那把"
+                + (setup.saved.contains(v.id) ? "，重启后台就换过去。" : "。填好" + v.side + "的 Key 就换过去。")
+        }
         return setup.ready(v.maker) ? "正在换过去…" : setup.connected(v.maker) ? "重启后台就能用" : "填好 Key 就能用"
     }
     // Who hears speech, for the company in use only: that is what the host reports.
@@ -615,7 +615,19 @@ struct SettingsView: View {
     }
 }
 
-// Three rows the settings pane and the onboarding card share: Kimi's side, the check's outcome and the company's pages.
+// Rows the settings pane and the onboarding card share: the key being typed, Kimi's side, the check's outcome and the company's pages.
+// What is typed lives and dies with this field, given its company's id: gone with another company, side or page, and
+// when a window closes, which keeps its views.
+struct KeyField: View {
+    let setup: Setup, vendor: Setup.Vendor, prompt: String
+    @State private var text = ""
+    var body: some View {
+        SecureField("", text: $text, prompt: Text(prompt)).labelsHidden()
+            .textFieldStyle(.roundedBorder).onSubmit { setup.verify(text, vendor) }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in text = "" }
+        Button("验证并保存") { setup.verify(text, vendor) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
+    }
+}
 struct KimiSide: View {
     @ObservedObject var setup: Setup
     var body: some View {

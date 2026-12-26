@@ -338,7 +338,6 @@ let whaleBlue = Color(nsColor: brand), onBrand = Color(nsColor: tone(.black, .wh
 struct OnboardingView: View {
     @ObservedObject var flow: Onboarding
     @ObservedObject var setup: Setup
-    @State private var keyText = ""
     // The optional folder row: nil until clicked, then 授权中… and the tally. Never asked unless clicked.
     @State private var folders: String?
 
@@ -389,7 +388,11 @@ struct OnboardingView: View {
 
     // Going on from a company without a key says whose model gets the screenshots.
     var instead: String {
-        guard flow.card == .account, let v = setup.chosen, v.id != setup.maker else { return "" }
+        guard flow.card == .account, let v = setup.chosen else { return "" }
+        if v.id == setup.maker {
+            guard !setup.saved.contains(setup.shown.id), let other = setup.otherSide(setup.shown) else { return "" }
+            return "\(setup.shown.side)的 Key 还没填，先用\(other.side)那把"
+        }
         return "\(setup.shown.name) 还没连上，先用 \(v.name)"
     }
     func title(_ text: String, _ sub: String) -> some View {
@@ -449,7 +452,7 @@ struct OnboardingView: View {
                         .disabled(setup.account == "daily")
                 }
             }
-            choice(selected: own ? setup.account == "key" : setup.saved.contains(v.id)) {
+            choice(selected: setup.saved.contains(v.id) && (!own || setup.account == "key")) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text(setup.saved.contains(v.id) ? "\(v.name) API Key 已存入钥匙串" : "使用 \(v.name) API Key").font(.headline)
@@ -458,15 +461,12 @@ struct OnboardingView: View {
                     }
                     if v.maker == "kimi" { KimiSide(setup: setup) }
                     HStack {
-                        SecureField(setup.saved.contains(v.id) ? "如需更换，粘贴新的 Key（⌘V）" : "粘贴 \(v.name) 的 Key（⌘V）", text: $keyText)
-                            .textFieldStyle(.roundedBorder).onSubmit { setup.verify(keyText, v) }
-                        Button("验证并保存") { setup.verify(keyText, v) }.disabled(keyText.isEmpty || key == .checking)
+                        KeyField(setup: setup, vendor: v, prompt: setup.saved.contains(v.id) ? "如需更换，粘贴新的 Key（⌘V）" : "粘贴 \(v.name) 的 Key（⌘V）").id(v.id)
                         if own, key == .saved && setup.account != "key" { Button("改用它") { setup.account = "key" } }
                     }
                     KeyLine(key: key, company: v.company, saved: "可以使用")
                 }
             }
-            .onChange(of: v.id) { keyText = "" }
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 6) {
                 switch setup.install {

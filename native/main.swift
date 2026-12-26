@@ -411,7 +411,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     // continuation until it runs), or speech still being transcribed.
     var working: Bool { ["active", "stopping", "blocked"].contains(phase) || yieldId != nil }
     // Also a card or form under the bar, a notebook save awaiting its receipt and unsaved settings.
-    var busy: Bool { working || submitted || panel.editing || pending != nil || !queue.isEmpty || card != nil || memoSaving != nil || settings.unsaved }
+    var busy: Bool { working || submitted || panel.editing && !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || pending != nil || !queue.isEmpty || card != nil || memoSaving != nil || settings.unsaved }
     var free: Bool { !working && !submitted && (phase == "ready" || phase == "off") }
     // An accepted update holds back new tasks: a line or speech begun while nothing is working.
     // What was already typed, recorded or redirecting goes through, as do stopping and redirecting.
@@ -434,6 +434,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         var message: [String: Any] = ["action": action]
         // Typed, spoken and tried lines alike go into this session's history.
         if action == "submit" { lockPaused = false; submitted = true; if let text { input.remember(keep ?? text) } }
+        // Another company or a restart: what is being said or recognized was for the one before.
+        if ["model", "restart"].contains(action) { cancelVoice(); render() }
         let now = ProcessInfo.processInfo.systemUptime
         if action == "shown", teach, now - teachAt > 600 { teach = false }
         if teach, action == "submit" || action == "shown" { message["mode"] = "teach"; teachAt = now }
@@ -571,6 +573,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             if action == "permissions" { self?.hidden = false; self?.render() }
             self?.emit(action, text: text)
         }
+        setup.restarting = { [weak self] in self?.cancelVoice(); self?.render() }
         setup.hotkeys = presets.map { $0.label }
         setup.pickHotkey = { [weak self] i in
             guard let self else { return }
@@ -1579,7 +1582,12 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         case "quit": NSApp.terminate(nil); return
         // Only for the line just sent and only once it settled; the reply above it is its line.
         case "mark": if data["n"] as? Int == asks, phase == "ready" { guide.show(data, text: reply) }
-        case "unsent": submitted = false; note((input.history.last ?? "快捷动作") + " · 未发送"); return
+        // Back in the box, unless something else is being typed there.
+        case "unsent":
+            submitted = false
+            if input.string.isEmpty { input.string = text }
+            note((input.history.last ?? "快捷动作") + " · 未发送")
+            return
         case "memo": memo = data["items"] as? [String] ?? []; settings.changed(); return
         case "memoSaved", "memoError":
             guard let saving = memoSaving, data["id"] as? String == saving.id else { return }
