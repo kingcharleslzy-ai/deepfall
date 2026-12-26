@@ -119,7 +119,9 @@ final class Setup: ObservableObject {
         else if told != wanted { send(wanted) }
     }
     // Every pick goes out, whatever the host last said: it may still be on its way to the one before, and the last one holds.
-    func pick(_ maker: String) { told = nil; wanted = maker; send(maker) }
+    func pick(_ maker: String) { if maker != "trial" { forgo() }; told = nil; wanted = maker; send(maker) }
+    // Skipped, gone back or another company picked while a code is still being checked: a late yes changes nothing.
+    func forgo() { if checks["trial"] == .checking { asking["trial", default: 0] += 1; checks["trial"] = nil } }
     // The trial also before the host has its pass: whoever was given one is on it, never on a key of their own meanwhile.
     private func send(_ maker: String) { if ready(maker) || maker == "trial" && connected(maker) { told = maker; emit("model", maker) } }
     // The vendor on show, and Kimi's side of it. Empty: the host could not read which was picked, so none is shown as picked.
