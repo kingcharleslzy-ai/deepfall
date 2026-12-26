@@ -90,7 +90,7 @@ namespace Deepfall
             var stage = Path.Combine(root, ".s-" + Id());
             ZipFile.ExtractToDirectory(part, stage);
             stop.ThrowIfCancellationRequested();
-            Swap(Path.Combine(stage, name), node);   // the zip's own folder, under its final name in one step
+            await Swap(Path.Combine(stage, name), node, stop);   // the zip's own folder, under its final name in one step
             Remove(stage);
             File.Delete(part);
         }
@@ -118,7 +118,7 @@ namespace Deepfall
             }
             if (why != null) { Remove(stage); throw new Refusal($"后台引擎没装好（{why}），已下载的部分留在缓存里，检查网络后点「重试」。日志：{Paths.Log}"); }
             stop.ThrowIfCancellationRequested();
-            Swap(stage, dsh);
+            await Swap(stage, dsh, stop);
             Remove(cache);
         }
 
@@ -161,7 +161,7 @@ namespace Deepfall
                         () => say($"安装中：Word、Excel、PPT 组件（{new Uri(index).Host}），已用 {clock.Elapsed.TotalSeconds:0} 秒"), stop) == 0) { installed = true; break; }
                 if (!installed) throw new Refusal($"组件没装上，官方源和国内镜像都没成功");
                 if (await Exec(python, new[] { "-I", "-c", "import docx, openpyxl, pptx, lxml" }, () => { }, stop) != 0) throw new Refusal($"装好的组件打不开");
-                Swap(Path.Combine(part, "python"), Office);
+                await Swap(Path.Combine(part, "python"), Office, stop);
             }
             finally { Remove(part); }
         }
@@ -294,10 +294,19 @@ namespace Deepfall
         }
 
         // Moved in whole: a folder under its final name is always complete. One there before is set aside, then removed.
-        static void Swap(string from, string to)
+        // Windows renames no folder while a file in it is open, as when an antivirus scans what was just written: tried again,
+        // soon at first and then less often, for up to a minute in all, as npm does there.
+        static async Task Swap(string from, string to, CancellationToken stop)
         {
-            if (Directory.Exists(to)) { var aside = Path.Combine(Path.GetDirectoryName(to)!, ".x-" + Id()); Directory.Move(to, aside); Remove(aside); }
-            Directory.Move(from, to);
+            var left = 60_000;
+            async Task Move(string a, string b)
+            {
+                for (var wait = 100; ; wait = Math.Min(wait * 2, 2000))
+                    try { Directory.Move(a, b); return; }
+                    catch (Exception e) when ((e is IOException || e is UnauthorizedAccessException) && (left -= wait) >= 0) { await Task.Delay(wait, stop); }
+            }
+            if (Directory.Exists(to)) { var aside = Path.Combine(Path.GetDirectoryName(to)!, ".x-" + Id()); await Move(to, aside); Remove(aside); }
+            await Move(from, to);
         }
         internal static long Size(string dir)
         {
