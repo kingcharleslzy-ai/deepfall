@@ -73,7 +73,8 @@ run)
   [ -z "$DEEPFALL_KEYCHAIN_SERVICE" ] || credentials="$home/.credentials.yaml"
   # Foreground, for launchd. Clean environment first: no Node runs before this
   # line. The model keys are read from the keychain after the wipe and never
-  # appear in an argument; a vendor without one is skipped.
+  # appear in an argument; a vendor without one is skipped (44: no such item),
+  # and with none at all the panel still opens, to take one.
   dev=$(devdir)
   exec env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" TMPDIR="$TMPDIR" LANG=zh_CN.UTF-8 \
     ${dev:+DEVELOPER_DIR=$dev} PATH="$node:/usr/bin:/bin:/usr/sbin:/sbin" \
@@ -81,7 +82,7 @@ run)
     DEEPFALL_SKILLS="${self%/bin/*}/skills" \
     /bin/sh -c 'pgrep -qf "$2 --profile deepfall" && { echo "Deepfall 已在运行。"; exit 0; }
       mkdir -p "$DSH_AGENTS_HOME" || exit 1
-      [ -n "$1" ] && { DEEPSEEK_API_KEY="$(security find-generic-password -s "$1" -w)" && export DEEPSEEK_API_KEY || exit 1; }
+      [ -n "$1" ] && { k="$(security find-generic-password -s "$1" -w)"; case $? in 0) export DEEPSEEK_API_KEY="$k";; 44) ;; *) exit 1;; esac; }
       for v in openai:OPENAI gemini:GEMINI kimi:KIMI kimi-intl:KIMI_INTL; do
         k="$(security find-generic-password -s "app.deepfall.api-key.${v%:*}" -w 2>/dev/null)" && export "DEEPFALL_${v#*:}_API_KEY=$k"
       done; unset k
