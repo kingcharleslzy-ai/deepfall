@@ -8,6 +8,31 @@ final class Setup: ObservableObject {
     enum Install: Equatable { case idle, running, done, failed(String) }
     enum Key: Equatable { case none, checking, saved, rejected(String) }
     static let service = "app.deepfall.api-key"
+    // One model company, or one side of Kimi's membership (two addresses, two kinds of key): its keychain
+    // item, its free list-models check and its pages. The model's own name comes from the host.
+    struct Vendor {
+        let id, name, company, list, about: String
+        let links: [(title: String, url: String)]
+        var header = "Authorization"
+        // The id the host knows: both Kimi sides are one choice.
+        var maker: String { id == "kimi-intl" ? "kimi" : id }
+        var item: String { id == "deepseek" ? Setup.service : Setup.service + "." + id }
+    }
+    static let vendors = [
+        Vendor(id: "deepseek", name: "DeepSeek", company: "DeepSeek", list: "https://api.deepseek.com/models",
+               about: "默认用它，花得最少。填 DeepSeek 平台的 Key，或者直接用本机日常 DSH 的登录。",
+               links: [("去 DeepSeek 平台拿 Key", "https://platform.deepseek.com/api_keys")]),
+        Vendor(id: "openai", name: "GPT", company: "OpenAI", list: "https://api.openai.com/v1/models",
+               about: "用你自己的 OpenAI Key，用多少付多少。ChatGPT 会员不带 Key，要在平台上另建一把。",
+               links: [("去 OpenAI 平台拿 Key", "https://platform.openai.com/api-keys")]),
+        Vendor(id: "gemini", name: "Gemini", company: "Google", list: "https://generativelanguage.googleapis.com/v1beta/models",
+               about: "用你自己的 Google Key，用多少付多少。Google AI 会员每月送额度，先领再建 Key。",
+               links: [("领每月送的额度", "https://aistudio.google.com/prompts/new_chat?dialog=gdp-claim-credits"), ("去建一把 Key", "https://aistudio.google.com/apikey")],
+               header: "x-goog-api-key"),
+        Vendor(id: "kimi", name: "Kimi", company: "Kimi", list: "https://api.kimi.com/coding/v1/models",
+               about: "用 Kimi 会员自带的 Key，算在会员额度里。", links: [("去 Kimi 会员页拿 Key", "https://www.kimi.com/code/console")]),
+        Vendor(id: "kimi-intl", name: "Kimi", company: "Kimi", list: "https://api.kimi.ai/coding/v1/models",
+               about: "用 Kimi 会员自带的 Key，算在会员额度里。", links: [("去 Kimi 会员页拿 Key", "https://www.kimi.ai/code/console")])]
     static let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Deepfall")
     // The plugin in the profile the login item names, else the default one.
     static var plugin: String { (agent["DEEPFALL_HOME"] ?? support.appendingPathComponent("home").path) + "/profiles/deepfall/node_modules/dsh-flash-control" }
@@ -47,10 +72,46 @@ final class Setup: ObservableObject {
     @Published var step = ""
     // Seconds the running install has taken, shown beside its step.
     @Published var elapsed = 0
-    @Published var key: Key = .none
-    @Published var account = UserDefaults.standard.string(forKey: "onboarding.account") {
-        didSet { UserDefaults.standard.set(account, forKey: "onboarding.account") }
+    // Vendor ids with a key in the keychain, and those stored since the host started, which it reads only at its next start.
+    @Published var saved = Set<String>()
+    @Published var fresh = Set<String>()
+    // A check under way or refused, by vendor id; a refused replacement leaves the stored key as it is.
+    @Published var checks = [String: Key]()
+    func key(_ v: Vendor) -> Key { checks[v.id] ?? (saved.contains(v.id) ? .saved : .none) }
+    // The host's last `state`. Without `models` it is an older host, which knows DeepSeek only.
+    @Published var host = [String: Any]() { didSet { tell() } }
+    var models: [[String: Any]]? { host["models"] as? [[String: Any]] }
+    var vendor: String? { host["vendor"] as? String }
+    var older: Bool { !host.isEmpty && models == nil }
+    func ready(_ maker: String) -> Bool { models?.contains { $0["id"] as? String == maker && $0["ready"] as? Bool == true } ?? false }
+    func model(_ maker: String?) -> String? { models?.first { $0["id"] as? String == maker }?["name"] as? String }
+    // The vendor picked here, kept until the host works with it: during onboarding there may be no host
+    // yet, and one without its key cannot be used before the next start.
+    @Published var wanted = UserDefaults.standard.string(forKey: "model.wanted") {
+        didSet { UserDefaults.standard.set(wanted, forKey: "model.wanted") }
     }
+    private var told: String?
+    private func tell() {
+        guard let wanted else { return }
+        if vendor == wanted { self.wanted = nil }
+        // Once per pick: a host that stays with another vendor is not asked again with each answer.
+        else if ready(wanted), told != wanted { told = wanted; emit("model", wanted) }
+    }
+    func pick(_ maker: String) { told = nil; wanted = maker; tell() }
+    // The vendor on show, and Kimi's side of it.
+    @Published var abroad = false
+    var maker: String { older ? "deepseek" : wanted ?? vendor ?? "deepseek" }
+    var shown: Vendor { Setup.vendors.first { $0.id == (maker == "kimi" && abroad ? "kimi-intl" : maker) } ?? Setup.vendors[0] }
+    func connected(_ maker: String) -> Bool { maker == "deepseek" ? account != nil : Setup.vendors.contains { $0.maker == maker && saved.contains($0.id) } }
+    // The vendor onboarding goes on with: the one on show, else the one in use, else the first connected.
+    var chosen: Vendor? {
+        ([maker, vendor].compactMap { $0 } + Setup.vendors.map(\.maker)).first(where: connected).flatMap { id in Setup.vendors.first { $0.id == id } }
+    }
+    @Published var account = UserDefaults.standard.string(forKey: "onboarding.account") {
+        didSet { UserDefaults.standard.set(account, forKey: "onboarding.account"); moved = true }
+    }
+    // The DeepSeek source was chosen in this run, so the login item must be written with it.
+    private(set) var moved = false
     @Published var accessibility = false { didSet { probe() } }
     @Published var screenRecording = false { didSet { probe() } }
     // Both grants on and no frame seen yet: the host takes one through DSH Computer Use (never this app),
@@ -74,9 +135,10 @@ final class Setup: ObservableObject {
     init(bridged: Bool) {
         self.bridged = bridged
         install = bridged ? .done : .idle
-        // Only asks whether the item exists; reading its value would prompt.
-        if Setup.run("/usr/bin/security", ["find-generic-password", "-s", Setup.service]) == 0 { key = .saved }
-        if account == nil, key == .saved { account = "key" }
+        // Only asks whether the items exist; reading a value would prompt.
+        saved = Set(Setup.vendors.filter { Setup.run("/usr/bin/security", ["find-generic-password", "-s", $0.item]) == 0 }.map(\.id))
+        abroad = saved.contains("kimi-intl")
+        if account == nil, saved.contains("deepseek") { account = "key" }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.refresh()
         }
@@ -181,8 +243,8 @@ final class Setup: ObservableObject {
         let plist = NSHomeDirectory() + "/Library/LaunchAgents/app.deepfall.host.plist"
         return (NSDictionary(contentsOfFile: plist)?["EnvironmentVariables"] as? [String: String]) ?? [:]
     }
-    // The running host already uses the chosen account: nothing to restart.
-    var registered: Bool { bridged && (Setup.agent["DEEPFALL_KEYCHAIN_SERVICE"] == Setup.service) == (account == "key") }
+    // The running host already uses the chosen account and has every key: nothing to restart.
+    var registered: Bool { bridged && fresh.isEmpty && (Setup.agent["DEEPFALL_KEYCHAIN_SERVICE"] == Setup.service) == (account == "key") }
     // Writes the login item with the chosen account; launchd (re)starts the host from it.
     func activate(_ done: @escaping (Bool) -> Void) {
         var env = ProcessInfo.processInfo.environment.merging(Setup.agent) { $1 }
@@ -194,31 +256,50 @@ final class Setup: ObservableObject {
         }
     }
 
-    // One free list-models request before saving: 401/403 refuse, 402/429 are a
-    // valid key with no balance. The key reaches `security` on its standard input only.
-    func verify(_ text: String) {
+    // One free list-models request before saving. The key goes in a request header, never in the address,
+    // and reaches `security` on its standard input only.
+    func verify(_ text: String, _ v: Vendor) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value.range(of: "^[A-Za-z0-9_.-]{16,200}$", options: .regularExpression) != nil else {
-            key = .rejected("这不像 DeepSeek API Key，请完整复制后再粘贴。"); return
+            checks[v.id] = .rejected("这不像 \(v.company) 的 Key，请完整复制后再粘贴。"); return
         }
-        key = .checking
-        var request = URLRequest(url: URL(string: "https://api.deepseek.com/models")!, timeoutInterval: 12)
-        request.setValue("Bearer " + value, forHTTPHeaderField: "Authorization")
-        URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] _, response, _ in
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        checks[v.id] = .checking
+        var request = URLRequest(url: URL(string: v.list)!, timeoutInterval: 12)
+        request.setValue(v.header == "Authorization" ? "Bearer " + value : value, forHTTPHeaderField: v.header)
+        URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] body, response, _ in
+            let refused = Setup.refusal(v, (response as? HTTPURLResponse)?.statusCode ?? 0, body)
             DispatchQueue.main.async {
                 guard let self else { return }
-                switch code {
-                case 200, 402, 429:
-                    let saved = Setup.run("/usr/bin/security", ["-i"],
-                        input: "add-generic-password -U -a Deepfall -s \(Setup.service) -w \"\(value)\"\n") == 0
-                    self.key = saved ? .saved : .rejected("钥匙串没有保存成功，请再试一次。")
-                    if saved { self.account = "key" }
-                case 401, 403: self.key = .rejected("DeepSeek 拒绝了这个 Key，请检查是否复制完整或已被删除。")
-                default: self.key = .rejected("连不上 DeepSeek，请检查网络后重试。")
+                if let refused { self.checks[v.id] = .rejected(refused); return }
+                guard Setup.run("/usr/bin/security", ["-i"], input: "add-generic-password -U -a Deepfall -s \(v.item) -w \"\(value)\"\n") == 0 else {
+                    self.checks[v.id] = .rejected("钥匙串没有保存成功，请再试一次。"); return
+                }
+                self.checks[v.id] = nil
+                self.saved.insert(v.id)
+                self.fresh.insert(v.id)
+                if v.id == "deepseek" { self.account = "key" }
+                // One Kimi side at a time: the host takes the address of whichever key is there.
+                for other in Setup.vendors where other.maker == v.maker && other.id != v.id && self.saved.contains(other.id) {
+                    while Setup.run("/usr/bin/security", ["delete-generic-password", "-s", other.item]) == 0 {}
+                    self.saved.remove(other.id)
+                    self.fresh.remove(other.id)
                 }
             }
         }.resume()
+    }
+    // Why a check failed, or nil for a good key: 402 and 429 are a valid key with no balance or at its limit.
+    // Google answers a wrong key with 400 and a reason; a region a company does not serve is no fault of the key.
+    static func refusal(_ v: Vendor, _ status: Int, _ body: Data?) -> String? {
+        if [200, 402, 429].contains(status) { return nil }
+        let error = (body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["error"] as? [String: Any]
+        let reasons = (error?["details"] as? [[String: Any]] ?? []).compactMap { $0["reason"] as? String }
+        if status == 401 || reasons.contains("API_KEY_INVALID") { return "\(v.company) 不认这把 Key，看看是不是没复制全，或者已经删掉了。" }
+        // Google uses the one status for a region and for a project without billing: only its message tells them apart.
+        let held = error?["status"] as? String == "FAILED_PRECONDITION"
+        if error?["code"] as? String == "unsupported_country_region_territory" || held && (error?["message"] as? String ?? "").contains("location") {
+            return "\(v.company) 说你现在的网络所在地区用不了，换个网络再试。"
+        }
+        return status == 403 || held ? "被 \(v.company) 拒绝了，去它的平台看看这把 Key 的权限。" : "连不上 \(v.company)，请检查网络后重试。"
     }
 
     // Accessibility and screen recording belong to DSH Computer Use: only the host can tell.

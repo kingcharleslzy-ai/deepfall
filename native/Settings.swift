@@ -10,8 +10,8 @@ import SwiftUI
 enum Pane: Int, CaseIterable, Identifiable {
     case general, account, permissions, blocklist, actions, memo, experience, about
     var id: Int { rawValue }
-    var label: String { ["常规与唤醒", "DeepSeek 账号", "系统权限", "应用禁止名单", "快捷动作", "小本子", "体验", "关于与卸载"][rawValue] }
-    var icon: String { ["gearshape", "person.crop.circle", "lock.shield", "hand.raised", "bolt", "book.closed", "sparkles", "info.circle"][rawValue] }
+    var label: String { ["常规与唤醒", "模型", "系统权限", "应用禁止名单", "快捷动作", "小本子", "体验", "关于与卸载"][rawValue] }
+    var icon: String { ["gearshape", "cpu", "lock.shield", "hand.raised", "bolt", "book.closed", "sparkles", "info.circle"][rawValue] }
 }
 
 final class Settings: NSObject, ObservableObject, NSWindowDelegate {
@@ -20,8 +20,8 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     @Published var pane: Pane? = .general
     @Published var login = false
     @Published var helper = false
-    // The host's answer to `settings`: provider, keychain and the computer-use component.
-    @Published var host = [String: Any]()
+    // The host's answer to `settings`: the model in use, keychain and the computer-use component.
+    var host: [String: Any] { setup.host }
     @Published var busy = ""
     static let plist = NSHomeDirectory() + "/Library/LaunchAgents/app.deepfall.host.plist"
     static let job = "gui/\(getuid())/app.deepfall.host"
@@ -36,7 +36,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     }()
     static let size = NSSize(width: 720, height: 500)
     private var centre = true
-    // Set once this window saves a key or switches the account source: only then is restarting the obvious next step.
+    // Set once this window switches the account source: as after a saved key, restarting is the obvious next step.
     @Published var switched = false
     // The action being written and the notebook being edited: unsaved work an update must not cut.
     @Published var draft = Act(run: true)
@@ -64,7 +64,13 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         Setup.present(window, size: Settings.size, center: &centre)
         setup.watch(true)
     }
-    func windowWillClose(_ notification: Notification) { setup.watch(false); (draft, actNote, memoText, memoNote) = (Act(run: true), "", nil, ""); app.render() }
+    func windowWillClose(_ notification: Notification) {
+        setup.watch(false)
+        // A company only looked at, with no key: the next opening shows the one in use.
+        if let maker = setup.wanted, !setup.ready(maker), !setup.connected(maker) { setup.wanted = nil }
+        (draft, actNote, memoText, memoNote) = (Act(run: true), "", nil, "")
+        app.render()
+    }
     func changed() { objectWillChange.send() }
 
     static func output(_ path: String, _ args: [String]) -> String {
@@ -98,7 +104,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         case "deepseek-account": return "日常 DSH 登录"
         case "deepseek-official": return "日常 DSH 登录（其中的 API Key）"
         default:
-            if !host.isEmpty { return "未连接，请选一种账号来源" }
+            if !host.isEmpty, !setup.ready("deepseek") { return "未连接，请选一种账号来源" }
             return Setup.agent["DEEPFALL_KEYCHAIN_SERVICE"] == Setup.service ? "专用 API Key（已存钥匙串）" : "日常 DSH 登录"
         }
     }
@@ -142,7 +148,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: Setup.tool)
         p.arguments = ["office", verb]
-        p.environment = ProcessInfo.processInfo.environment.merging(Setup.agent) { $1 }.filter { $0.key != "DEEPSEEK_API_KEY" }
+        p.environment = ProcessInfo.processInfo.environment.merging(Setup.agent) { $1 }.filter { !$0.key.hasSuffix("_API_KEY") }
         p.standardOutput = out
         p.standardError = out
         var last = ""
@@ -229,7 +235,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         let os = ProcessInfo.processInfo.operatingSystemVersion
         return (["Deepfall \(version)（\(arch)）", "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"]
             + rows.map { "\($0.0)：\(Settings.state($0))" }
-            + ["电脑操作组件：\(host["cua"] as? Bool == true ? "已就绪" : "未就绪")", "账号来源：\(source)",
+            + ["电脑操作组件：\(host["cua"] as? Bool == true ? "已就绪" : "未就绪")", "模型：\(setup.model(setup.vendor) ?? (setup.models == nil ? "DeepSeek" : "未连接"))", "DeepSeek 账号来源：\(source)",
                "辅助功能：\(setup.accessibility ? "已允许" : "未允许")", "屏幕录制：\(setup.screenRecording ? "已允许" : "未允许")",
                "麦克风：\(setup.microphone == .authorized ? "已允许" : "未允许")"]).joined(separator: "\n")
     }
@@ -339,25 +345,35 @@ struct SettingsView: View {
     }
 
     @ViewBuilder var account: some View {
+        let v = setup.shown, key = setup.key(v)
+        // An older host works with DeepSeek only: nothing to choose.
+        if !setup.older {
+            Section {
+                Picker("用哪家的模型", selection: Binding(get: { setup.maker }, set: { setup.pick($0) })) {
+                    ForEach(Setup.vendors.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
+                }.pickerStyle(.segmented)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) { dot(setup.vendor == v.maker); Text(standing(v)) }
+                    caption(v.about)
+                    if let voice = spoken(v) { caption(voice) }
+                }
+                if v.id == "deepseek" { origin }
+            } footer: { caption("连上的几家点一下就换，会开启新对话。") }
+        } else { Section { origin } }
         Section {
-            LabeledContent("当前来源") { Text(model.source).foregroundStyle(whaleBlue) }
-        }
-        Section {
+            if v.maker == "kimi" { KimiSide(setup: setup) }
             HStack {
-                SecureField("", text: $keyText, prompt: Text("粘贴新的 sk- 开头的 Key（⌘V）")).labelsHidden()
-                    .textFieldStyle(.roundedBorder).onSubmit { setup.verify(keyText) }
-                Button("验证并保存") { setup.verify(keyText) }.disabled(keyText.isEmpty || setup.key == .checking)
+                SecureField("", text: $keyText, prompt: Text("粘贴 \(v.name) 的 Key（⌘V）")).labelsHidden()
+                    .textFieldStyle(.roundedBorder).onSubmit { setup.verify(keyText, v) }
+                Button("验证并保存") { setup.verify(keyText, v) }.disabled(keyText.isEmpty || key == .checking)
             }
-            switch setup.key {
-            case .checking: Label("正在向 DeepSeek 免费验证…", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
-            case .saved: Label("Key 已存入钥匙串，重启后台后生效", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
-            case .rejected(let why): Label(why, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
-            case .none: EmptyView()
-            }
-            Link("去 DeepSeek 平台拿 Key", destination: URL(string: "https://platform.deepseek.com/api_keys")!).font(.callout)
-        } header: { Text("替换 API Key") } footer: { caption("先调一次免费的模型列表接口验证，通过后才写进本机钥匙串。") }
-        .onChange(of: setup.key) { was, now in if was == .checking && now == .saved { model.switched = true } }
-        if setup.dailyLogin {
+            KeyLine(key: key, company: v.company, saved: setup.fresh.contains(v.id) ? "Key 已存入钥匙串，重启后台后生效" : "Key 已存入钥匙串")
+            VendorLinks(vendor: v)
+        } header: { Text(setup.saved.contains(v.id) ? "替换 API Key" : "API Key") } footer: {
+            caption("先调一次免费的模型列表接口验证，通过后才写进本机钥匙串。" + (v.maker == "kimi" ? "国内和海外的 Key 不通用，只留最后存的那把。" : ""))
+        }
+        .onChange(of: v.id) { keyText = "" }
+        if v.id == "deepseek", setup.dailyLogin {
             Section {
                 LabeledContent {
                     Button("改用日常 DSH 登录") { setup.account = "daily"; model.switched = true; model.restart() }.disabled(!model.busy.isEmpty)
@@ -366,15 +382,31 @@ struct SettingsView: View {
         }
         Section {
             HStack {
-                caption(model.busy.isEmpty ? "更换账号后将重启 Deepfall 后台，当前对话会结束。" : model.busy)
+                caption(!model.busy.isEmpty ? model.busy : v.id == "deepseek" ? "更换账号后将重启 Deepfall 后台，当前对话会结束。" : "新存的 Key 要重启后台才生效，当前对话会结束。")
                 Spacer()
-                if model.switched {
-                    Button("立即重启生效") { model.restart() }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(!model.busy.isEmpty)
+                if model.switched || !setup.fresh.isEmpty {
+                    Button("立即重启生效") { restart(v) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(!model.busy.isEmpty)
                 } else {
-                    Button("立即重启生效") { model.restart() }.buttonStyle(.bordered).disabled(!model.busy.isEmpty)
+                    Button("立即重启生效") { restart(v) }.buttonStyle(.bordered).disabled(!model.busy.isEmpty)
                 }
             }
         }
+    }
+    var origin: some View { LabeledContent("当前来源") { Text(model.source).foregroundStyle(whaleBlue) } }
+    // Another company's key leaves the login item's DeepSeek account as it is.
+    func restart(_ v: Setup.Vendor) {
+        if v.id != "deepseek", !setup.moved { setup.keepAccount = true }
+        model.restart()
+    }
+    func standing(_ v: Setup.Vendor) -> String {
+        if setup.vendor == v.maker { return "正在用 " + (setup.model(v.maker) ?? v.name) }
+        return setup.ready(v.maker) ? "正在换过去…" : setup.connected(v.maker) ? "重启后台就能用" : "填好 Key 就能用"
+    }
+    // Who hears speech, for the company in use only: that is what the host reports.
+    func spoken(_ v: Setup.Vendor) -> String? {
+        guard setup.vendor == v.maker, let voice = model.host["voice"] else { return nil }
+        guard let by = Setup.vendors.first(where: { $0.id == voice as? String }) else { return v.maker == "kimi" ? "Kimi 不带语音识别，先打字吧" : nil }
+        return by.maker == v.maker ? "说话由 \(by.name) 识别。" : "\(v.name) 没有语音识别，用的是 \(by.name) 的。"
     }
 
     // Two fixed sections: an index-keyed ForEach of sections and rows let the grouped
@@ -476,7 +508,7 @@ struct SettingsView: View {
                 Button("保存") { model.app.saveMemo(Quick.lines(text), draft: text) }.buttonStyle(.borderedProminent).tint(whaleBlue).disabled(model.app.memoSaving != nil)
             }
             if !model.memoNote.isEmpty { caption(model.memoNote) }
-        } header: { Text("小本子") } footer: { caption("这里的话存在本机，启用后会随新对话发给 DeepSeek。别写密码。改了从下次新对话起生效。") }
+        } header: { Text("小本子") } footer: { caption("这里的话存在本机，启用后会随新对话发给你选的那家模型。别写密码。改了从下次新对话起生效。") }
     }
 
     @ViewBuilder var experience: some View {
@@ -517,9 +549,9 @@ struct SettingsView: View {
         Section {
             Picker("思考等级", selection: Binding(get: { model.host["thinking"] as? String ?? "low" },
                 set: { model.app.emit("thinking", text: $0) })) {
-                Text("关闭").tag("off"); Text("低").tag("low"); Text("中").tag("medium"); Text("高").tag("high")
+                ForEach(levels, id: \.0) { Text($0.1).tag($0.0) }
             }.pickerStyle(.segmented).disabled(model.host.isEmpty)
-        } footer: { caption("默认是低，复杂任务更容易做完；只做简单小事、想更快，可以选关闭。切换会开启新对话。") }
+        } footer: { caption("默认是低，复杂任务更容易做完；" + (levels.contains { $0.0 == "off" } ? "只做简单小事、想更快，可以选关闭。" : "这家的模型关不掉思考。") + "切换会开启新对话。") }
         Section {
             HStack {
                 VStack(alignment: .leading, spacing: 2) { Text("办公文档直编（Word / Excel / PPT）"); caption(model.officeLine) }
@@ -529,6 +561,12 @@ struct SettingsView: View {
                 else { Button("一键安装") { model.office("install") }.buttonStyle(.borderedProminent).tint(whaleBlue) }
             }
         } header: { Text("可选扩展") } footer: { caption("装好后，你点名的 Word、表格和演示文稿可以直接在文件里批量修改，一次改完更准。下载约 40 MB，占用约 120 MB，只放在它自己的文件夹里，不碰系统 Python，随时可卸载；装好或卸载后自动重启后台生效。") }
+    }
+
+    // Only the levels the model in use has; an older host names none and has all four.
+    var levels: [(String, String)] {
+        let has = model.host["levels"] as? [String] ?? []
+        return [("off", "关闭"), ("low", "低"), ("medium", "中"), ("high", "高")].filter { has.isEmpty || has.contains($0.0) }
     }
 
     // The plugin's own panel, or an app outside an Applications folder: a look at the release page only.
@@ -574,6 +612,31 @@ struct SettingsView: View {
                 Button("一键完全卸载…", role: .destructive) { confirming = true }
             }
         } header: { Text("卸载") }
+    }
+}
+
+// Three rows the settings pane and the onboarding card share: Kimi's side, the check's outcome and the company's pages.
+struct KimiSide: View {
+    @ObservedObject var setup: Setup
+    var body: some View {
+        Picker("会员来源", selection: $setup.abroad) { Text("国内（kimi.com）").tag(false); Text("海外（kimi.ai）").tag(true) }.pickerStyle(.segmented)
+    }
+}
+struct KeyLine: View {
+    let key: Setup.Key, company: String, saved: String
+    var body: some View {
+        switch key {
+        case .checking: Label("正在向 \(company) 免费验证…", systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
+        case .saved: Label(saved, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
+        case .rejected(let why): Label(why, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+        case .none: EmptyView()
+        }
+    }
+}
+struct VendorLinks: View {
+    let vendor: Setup.Vendor
+    var body: some View {
+        HStack(spacing: 16) { ForEach(vendor.links, id: \.url) { Link($0.title, destination: URL(string: $0.url)!).font(.callout) } }
     }
 }
 
