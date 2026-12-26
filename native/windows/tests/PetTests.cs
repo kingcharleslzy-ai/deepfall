@@ -350,8 +350,8 @@ public class PetTests
         Assert.Contains("Item(Pet.Glance, Ui.SymbolRegular.Eye24, panel.Glance)", File.ReadAllText(Path.Combine(repo, "native", "windows", "src", "App.cs")));
         Assert.Contains("Submit(Pet.GlanceLine, true)", File.ReadAllText(Path.Combine(repo, "native", "windows", "src", "Panel.cs")));
         var mac = File.ReadAllText(Path.Combine(repo, "native", "main.swift"));
-        Assert.Contains("Act(text: \"" + Pet.GlanceLine + "\"", mac);
-        Assert.Contains("look.name = \"" + Pet.Glance + "\"", mac);
+        Assert.Contains("Act(text: tr(\"" + Pet.GlanceLine + "\")", mac);
+        Assert.Contains("look.name = tr(\"" + Pet.Glance + "\")", mac);
     }
 
 #if NETFRAMEWORK
