@@ -92,7 +92,7 @@ if [ -z "$node" ]; then
     (cd "$work" && echo "$sha  node.tgz" | shasum -a 256 -c - >/dev/null 2>&1) && { got=yes; break; }
     rm -f "$work/node.tgz"
   done
-  [ "$got" = yes ] || fail "无法下载 Node.js（官方源和国内镜像都没成功），可从 nodejs.org 安装 Node.js $version 后重试。" "Node.js wouldn't download, from the official site or the China mirror. You can install Node.js $version from nodejs.org, then try again."
+  [ "$got" = yes ] || fail "无法下载 Node.js（官方源和国内镜像都没成功），可从 nodejs.org 安装 Node.js $version 后重试。" "Node.js wouldn't download, from the official site or the backup mirror. You can install Node.js $version from nodejs.org, then try again."
   mkdir -p "$root" "$work/node"
   tar -xzf "$work/node.tgz" --strip-components 1 -C "$work/node"
   [ ! -e "$runtime" ] || fail "已有的运行时无法使用，请检查 ${runtime}。" "The Node.js that's already there doesn't work. Check $runtime."
@@ -159,7 +159,7 @@ else
     lacking=$(missing "$new"); [ -n "$lacking" ] || break
     say "这个源没装好，换另一个源…" "That one didn't work. Trying the other source…"
   done
-  [ -z "$lacking" ] || [ "$got" = yes ] || fail "后台组件没下载下来（官方源和国内镜像都没成功），已下载的部分留在 npm 缓存里，请检查网络后重试。" "The background service wouldn't download, from the official site or the China mirror. What's already downloaded is kept. Check your internet connection and try again."
+  [ -z "$lacking" ] || [ "$got" = yes ] || fail "后台组件没下载下来（官方源和国内镜像都没成功），已下载的部分留在 npm 缓存里，请检查网络后重试。" "The background service wouldn't download, from the official site or the backup mirror. What's already downloaded is kept. Check your internet connection and try again."
   [ -z "$lacking" ] || fail "后台组件没装全（缺 $(echo $lacking)），请检查网络后重试。" "Parts of the background service are missing ($(echo $lacking)). Check your internet connection and try again."
 fi
 # A running host stops before its files change.
@@ -218,7 +218,7 @@ if [ "$setup_key" = no ] && [ -z "${DEEPFALL_KEYCHAIN_SERVICE:-}" ] && [ ! -s "$
   fi
 fi
 if [ "$setup_key" = yes ]; then
-  say "请在钥匙串提示中输入 DeepSeek API Key，输入时不会显示字符。" "Type your DeepSeek API key when the keychain asks. Nothing shows while you type."
+  say "请在钥匙串提示中输入 DeepSeek API Key，输入时不会显示字符。" "Type or paste your DeepSeek API key when asked, then press Return. Nothing shows while you type."
   DEEPFALL_KEYCHAIN_SERVICE=app.deepfall.api-key
   /usr/bin/security add-generic-password -U -a Deepfall -s "$DEEPFALL_KEYCHAIN_SERVICE" -w </dev/tty ||
     fail "未能保存密钥。请在终端重跑安装器并加 --setup-key。" "Your key wasn't saved. Run this installer again in Terminal with --setup-key."
