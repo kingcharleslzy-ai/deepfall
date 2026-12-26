@@ -539,7 +539,7 @@ struct OnboardingView: View {
                     if r.3 { Text(tr("已允许")).foregroundStyle(.green) }
                     else if i == first {
                         Button(r.4 == "Privacy_Microphone" && setup.microphone == .notDetermined ? tr("允许") : tr("去系统设置开启")) { setup.open(r.4) }
-                            .buttonStyle(.borderedProminent).tint(whaleBlue).foregroundStyle(onBrand)
+                            .buttonStyle(.borderedProminent).tint(whaleBlue)
                     } else { Button(tr("未允许 · 打开")) { setup.open(r.4) }.buttonStyle(.link) }
                 }
                 .padding(.horizontal, 16).padding(.vertical, r.3 || i != first ? 10 : 16)
@@ -644,7 +644,7 @@ struct OfficeStep: View {
             } else {
                 if !model.officeNote.isEmpty { Text(model.officeNote).font(.callout).foregroundStyle(.orange).multilineTextAlignment(.center) }
                 Button(tr("顺手安装")) { model.office("install", reopen: nil) }
-                    .buttonStyle(.borderedProminent).tint(whaleBlue).foregroundStyle(onBrand).controlSize(.large)
+                    .buttonStyle(.borderedProminent).tint(whaleBlue).controlSize(.large)
                 Button(tr("暂不安装，立即开始")) { next() }.keyboardShortcut(.defaultAction).controlSize(.large)
                 Text(tr("下载约 40 MB，只放在它自己的文件夹里，不碰系统 Python。")).font(.caption).foregroundStyle(.secondary)
             }

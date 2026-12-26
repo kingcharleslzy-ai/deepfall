@@ -22,7 +22,7 @@
 <key>SURequireFeedBundleIdentifier</key><true/>
 <key>SUAllowsPackageUpdates</key><false/>
 <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
-<key>NSMicrophoneUsageDescription</key><string>Once you turn voice on, it keeps listening. Each time you pause, what you said goes to the AI company you picked (DeepSeek handles it for Kimi), and Deepfall acts on it. Close the panel and the mic is off.</string>
+<key>NSMicrophoneUsageDescription</key><string>Deepfall only listens while its panel is open with voice on. Each time you pause, what you said goes to the AI company you picked to be turned into text (DeepSeek does this for Kimi). Close the panel and the mic is off.</string>
 <key>NSRemindersFullAccessUsageDescription</key><string>When you ask Deepfall to add a reminder, it goes straight into Reminders without clicking through the app.</string>
 <key>NSCalendarsFullAccessUsageDescription</key><string>When you ask Deepfall to add an event, it goes straight into Calendar without clicking through the app.</string>
 <key>NSDesktopFolderUsageDescription</key><string>Used only when you ask Deepfall to read, change or tidy up files on your Desktop.</string>

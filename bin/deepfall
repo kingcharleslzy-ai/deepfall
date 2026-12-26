@@ -1,7 +1,12 @@
 #!/bin/sh
 # Deepfall's own headless DSH host: run | install | start | stop | uninstall [--all] | status, and office install | uninstall.
 # install.sh also calls `animator <Deepfall.app>`. Every path can be overridden from the environment.
-# Every line shown is in Chinese, or in English with DEEPFALL_LANG=en, which Deepfall.app sets for its own language.
+# Every line shown is in Chinese, or in English with DEEPFALL_LANG=en. Unset, as in a terminal, it is the language chosen in
+# Deepfall's settings (native/Lang.swift).
+if [ -z "${DEEPFALL_LANG:-}" ]; then
+  DEEPFALL_LANG=$(defaults read app.deepfall.panel lang 2>/dev/null) || DEEPFALL_LANG=zh
+  [ "$DEEPFALL_LANG" != system ] || case $({ defaults read app.deepfall.panel AppleLanguages || defaults read -g AppleLanguages; } 2>/dev/null | sed -n '2s/[ "]*//p') in zh*|yue*|wuu*) ;; *) DEEPFALL_LANG=en ;; esac
+fi
 say() { if [ "${DEEPFALL_LANG:-}" = en ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 home="${DEEPFALL_HOME:-$HOME/Library/Application Support/Deepfall/home}"
 host="${DEEPFALL_HOST:-$HOME/Library/Application Support/Deepfall/host}"
@@ -203,7 +208,7 @@ office)
   # The sources by who answered first, then the rest in the given order.
   order() { p=$1; shift; : >"$part/won"; for s; do { curl -fsL -r 0-65535 --max-time 4 -o /dev/null "$s$p" && echo "$s" >>"$part/won"; } & done; wait
     { cat "$part/won"; printf '%s\n' "$@"; } | awk '!seen[$0]++'; }
-  step() { from=$(echo "$4" | cut -d/ -f3); echo "DEEPFALL_PROGRESS:$1:$(say "$2（$from）" "$3 ($from)")"; }
+  step() { from=$(echo "$4" | cut -d/ -f3); echo "DEEPFALL_PROGRESS:$1:$(say "$2（${from}）" "$3 ($from)")"; }
   case $(uname -m) in
     arm64) f=aarch64; sha=31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c ;;
     *) f=x86_64; sha=9e108fdb39f20ebcd1e618c3ece8d34e9b98731429e5f81729c867e94604b191 ;;
@@ -217,7 +222,7 @@ office)
     [ "$(shasum -a 256 "$part/py.tgz" | cut -d' ' -f1)" = $sha ] && { got=yes; break; }
     rm -f "$part/py.tgz"; say "校验不通过：$s" "Failed the check: $s" >>"$olog"
   done
-  [ $got = yes ] || fail "Python 没下载下来，官方源和国内镜像都没成功" "Python wouldn't download, from the official site or the China mirrors"
+  [ $got = yes ] || fail "Python 没下载下来，官方源和国内镜像都没成功" "Python wouldn't download, from the official site or the backup mirrors"
   tar -xzf "$part/py.tgz" --strip-components 1 -C "$part/py" 2>>"$olog" || fail "Python 解压失败" "Python wouldn't unpack"
   got=no
   for s in $(order /lxml/ https://pypi.org/simple https://pypi.tuna.tsinghua.edu.cn/simple https://mirrors.ustc.edu.cn/pypi/simple); do
@@ -226,7 +231,7 @@ office)
       --no-warn-script-location --progress-bar off --timeout 15 --retries 1 --cache-dir "$part/cache" -i "$s/" -r "${self%/bin/*}/src/office.txt" >>"$olog" 2>&1 & pid=$!
     wait $pid && { got=yes; break; }
   done
-  [ $got = yes ] || fail "组件没装上，官方源和国内镜像都没成功" "Word, Excel, and PowerPoint support wouldn't download, from the official site or the China mirrors"
+  [ $got = yes ] || fail "组件没装上，官方源和国内镜像都没成功" "Word, Excel, and PowerPoint support wouldn't download, from the official site or the backup mirrors"
   echo "DEEPFALL_PROGRESS:90:$(say "核对能否打开 Word、Excel、PPT" "checking that Word, Excel, and PowerPoint files open")"
   "$part/py/bin/python3" -I -c 'import docx, openpyxl, pptx, lxml' 2>>"$olog" || fail "装好的组件打不开" "What got installed won't open"
   rm -rf "$venv" && mkdir -p "$(dirname "$venv")" && mv "$part/py" "$venv" && rm -rf "$part" || fail "放不进 $venv" "Couldn't move it to $venv"
@@ -240,7 +245,7 @@ status)
   fi
   p=$(pids || hosts) && say "宿主：运行中（进程 $(echo $p)）" "Background service: running (process $(echo $p))" || say "宿主：未运行" "Background service: not running"
   pgrep -qf '/Contents/MacOS/Deepfall( --deepfall-panel)?$' && say "小窗：运行中" "Panel: running" || say "小窗：未运行" "Panel: not running"
-  pgrep -qx dsh-cua-native && say "电脑操作辅助进程：运行中" "Computer control helper: running" || say "电脑操作辅助进程：未运行" "Computer control helper: not running"
+  pgrep -qx dsh-cua-native && say "电脑操作辅助进程：运行中" "Computer use helper: running" || say "电脑操作辅助进程：未运行" "Computer use helper: not running"
   ;;
 *) say "用法：deepfall run | install | start | stop | uninstall [--all] | status | office install|uninstall" "Usage: deepfall run | install | start | stop | uninstall [--all] | status | office install|uninstall" >&2; exit 2 ;;
 esac
