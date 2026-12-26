@@ -1508,7 +1508,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             if !error && !text.isEmpty && data["cheer"] as? Bool == true { mascot?.flash("done") }
             // Beside the pet any answer is the pet speaking: it opens a collapsed bar too.
             if mascot != nil && !text.isEmpty { hidden = false }
-            if error && detail == "连接 DeepSeek Flash…" { phase = "off" }
+            if error && detail.hasPrefix("连接 "), detail.hasSuffix("…") { phase = "off" }
             reply = text
             showReply = !reply.isEmpty
             finished = false
