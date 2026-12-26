@@ -66,6 +66,8 @@ final class Setup: ObservableObject {
     var pickHotkey: (Int) -> Void = { _ in }
     var tryPrompt: (String) -> Void = { _ in }
     var installed: (Bool) -> Void = { _ in }
+    // Just before the host is restarted from the login item: the microphone closes.
+    var restarting: () -> Void = {}
     var hotkeys = [String]()
     @Published var install: Install
     @Published var progress = 0.0
@@ -247,6 +249,7 @@ final class Setup: ObservableObject {
     var registered: Bool { bridged && fresh.isEmpty && (Setup.agent["DEEPFALL_KEYCHAIN_SERVICE"] == Setup.service) == (account == "key") }
     // Writes the login item with the chosen account; launchd (re)starts the host from it.
     func activate(_ done: @escaping (Bool) -> Void) {
+        restarting()
         var env = ProcessInfo.processInfo.environment.merging(Setup.agent) { $1 }
         env["DEEPFALL_NODE_DIR"] = node ?? Setup.agent["DEEPFALL_NODE_DIR"]
         if !keepAccount { env["DEEPFALL_KEYCHAIN_SERVICE"] = account == "key" ? Setup.service : nil }

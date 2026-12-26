@@ -434,6 +434,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         var message: [String: Any] = ["action": action]
         // Typed, spoken and tried lines alike go into this session's history.
         if action == "submit" { lockPaused = false; submitted = true; if let text { input.remember(keep ?? text) } }
+        // Another company or a restart: what is being said or recognized was for the one before.
+        if ["model", "restart"].contains(action) { cancelVoice(); render() }
         let now = ProcessInfo.processInfo.systemUptime
         if action == "shown", teach, now - teachAt > 600 { teach = false }
         if teach, action == "submit" || action == "shown" { message["mode"] = "teach"; teachAt = now }
@@ -571,6 +573,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             if action == "permissions" { self?.hidden = false; self?.render() }
             self?.emit(action, text: text)
         }
+        setup.restarting = { [weak self] in self?.cancelVoice(); self?.render() }
         setup.hotkeys = presets.map { $0.label }
         setup.pickHotkey = { [weak self] i in
             guard let self else { return }
