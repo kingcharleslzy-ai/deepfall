@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { askTrial, checkRoutes, complaint, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, trial, unconnected, using, vendorOf, vendors, type Fault, type Left, type Thinking, type Vendor } from './model.ts'
+import { askTrial, checkRoutes, complaint, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, trial, unconnected, unread, using, vendorOf, vendors, type Fault, type Left, type Thinking, type Vendor } from './model.ts'
 import { installPanel, ownBuild } from './panel.ts'
 import { openPanelSession } from './session.ts'
 import { installControl, Unsent } from './control.ts'
@@ -589,8 +589,11 @@ export function apply(ctx: Context) {
     && controller.status(session.agent).phase === 'ready'
   // Whose recognizer hears the user: the vendor in use, or DeepSeek's where the table says so; none without that one's key.
   const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor
-  // Why nobody is: the trial was picked and its pass is not there, or no company is connected.
-  const nobody = async () => trial && (await settings.get()).vendor === 'trial' ? complaint(trial, { fault: 'key' }) : tr(unconnected)
+  // Why nobody is: the trial was picked and its pass is not there, what was picked could not be read, or no company is connected.
+  const nobody = async () => {
+    const { vendor: picked } = await settings.get()
+    return trial && picked === 'trial' ? complaint(trial, { fault: 'key' }) : tr(picked === '' ? unread : unconnected)
+  }
   // What the relay last said of the trial in use: its numbers, or the refusal that ends it.
   let left: Left | Fault | undefined
   const refresh = async () => {
@@ -622,7 +625,7 @@ export function apply(ctx: Context) {
     // The version this host really loaded, so the panel can tell a stale plugin from its own build, and the
     // package's own skins folder: the built-in pet ships once, here, never inside the app.
     panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
-      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:row ? trialState(row) : null } })
+      vendor:now?.id ?? (picked === '' ? '' : null), models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:row ? trialState(row) : null } })
   }
   const pushPermissions = async () => {
     const state = await ctx.get('cuaAccess')?.systemStatus().catch(() => undefined)

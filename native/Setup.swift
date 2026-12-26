@@ -122,7 +122,7 @@ final class Setup: ObservableObject {
     func pick(_ maker: String) { told = nil; wanted = maker; send(maker) }
     // The trial also before the host has its pass: whoever was given one is on it, never on a key of their own meanwhile.
     private func send(_ maker: String) { if ready(maker) || maker == "trial" && connected(maker) { told = maker; emit("model", maker) } }
-    // The vendor on show, and Kimi's side of it.
+    // The vendor on show, and Kimi's side of it. Empty: the host could not read which was picked, so none is shown as picked.
     @Published var abroad = false
     var maker: String { older ? "deepseek" : wanted ?? vendor ?? (host["trial"] is [String: Any] ? "trial" : "deepseek") }
     var shown: Vendor { Setup.vendors.first { $0.id == (maker == "kimi" && abroad ? "kimi-intl" : maker) } ?? Setup.vendors[0] }
@@ -134,7 +134,7 @@ final class Setup: ObservableObject {
     var trialing: Bool { maker == "trial" && connected("trial") }
     // The vendor onboarding goes on with: the one on show, else the one in use, else the first of the user's own connected.
     var chosen: Vendor? {
-        ([maker, vendor].compactMap { $0 } + Setup.own.map(\.maker)).first(where: connected).flatMap { id in Setup.vendors.first { $0.id == id } }
+        maker.isEmpty ? nil : ([maker, vendor].compactMap { $0 } + Setup.own.map(\.maker)).first(where: connected).flatMap { id in Setup.vendors.first { $0.id == id } }
     }
     @Published var account = UserDefaults.standard.string(forKey: "onboarding.account") {
         didSet { UserDefaults.standard.set(account, forKey: "onboarding.account"); moved = true }

@@ -194,9 +194,10 @@ export async function connected(ctx: Context, vendor: Vendor) {
   for (const route of vendor.routes) if (await has(ctx, route)) return route
 }
 // The vendor in use: the picked one while it has a key, else the first in the table that has one. The trial stands apart:
-// nobody is put on it who did not pick it, and whoever did is never moved off it onto a key of their own.
+// nobody is put on it who did not pick it, and whoever did is never moved off it onto a key of their own. Nor is anybody
+// whose pick could not be read ('').
 export async function using(ctx: Context, picked?: string) {
-  for (const vendor of [...vendors.filter(v => v.id === picked), ...picked === 'trial' ? [] : own]) {
+  for (const vendor of [...vendors.filter(v => v.id === picked), ...picked === 'trial' || picked === '' ? [] : own]) {
     const route = await connected(ctx, vendor)
     if (route) return { vendor, route }
   }
@@ -214,6 +215,7 @@ export async function askTrial(ctx: Context, method = 'GET'): Promise<Left | Fau
     if (['key', 'quota', 'ended', 'stopped', 'paused'].includes(fault!)) return fault
   } catch {}
 }
+export const unread = '没读出你上次选的是哪家模型，先在设置里点一下要用的那家。'
 export const unconnected = '还没连上模型：在 Deepfall 设置里选一家填好 Key，或先登录 DeepSeek 官方账号。'
 
 // The settings' vendor and thinking level, kept like the block list in one DSH storage
@@ -227,18 +229,26 @@ const standard: Thinking = win ? 'off' : 'low'
 export function installSettings(ctx: Context) {
   let value: Settings = {}
   let domain: { global: { get(): Settings, set(v: Settings): Promise<void> }, close(): Promise<void> } | undefined
-  const loaded = (async () => {
+  const open = async () => {
     const storage = ctx.get('storageDomain')
-    if (!storage) return
+    if (!storage) throw Error('no storage')
     const opened = await storage.open(defineDomain({ name: 'deepfall_settings', version: 1, tables: {}, global: {
       schema: z.object({ thinking: z.optional(z.enum(thinkingLevels)), vendor: z.optional(z.string()) }) as unknown as ZodType<Settings>, initial: {} } }))
     domain = opened as unknown as typeof domain
     value = domain!.global.get()
-  })().catch(e => ctx.logger.warn('Deepfall 设置读取失败：%s', e))
+  }
+  // Not read is not the same as nothing picked: whoever picked is asked once more, not moved to another company.
+  const loaded = open().catch(e => { value = { vendor: '' }; ctx.logger.warn('Deepfall 设置读取失败：%s', e) })
   ctx.effect(() => () => { void loaded.then(() => domain?.close()) }, 'deepfall: close settings')
   return {
     get: async () => { await loaded; return { thinking: standard, ...value } },
-    set: async (next: Settings) => { await loaded; value = { ...value, ...next }; await domain?.global.set(value) },
+    set: async (next: Settings) => {
+      await loaded
+      // One more try, so what is picked now is there at the next start too.
+      if (!domain) await open().catch(() => undefined)
+      value = { ...value, ...next }
+      await domain?.global.set(value)
+    },
   }
 }
 

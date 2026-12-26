@@ -371,15 +371,17 @@ struct SettingsView: View {
                     ForEach(Setup.vendors.filter { $0.id == $0.maker }, id: \.id) { Text($0.name).tag($0.id) }
                 }.pickerStyle(.segmented)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) { dot(setup.using == v.id); Text(standing(v)) }
-                    if v.id == "trial", let left = setup.remaining { Text(left) }
-                    caption(v.about)
-                    if let voice = spoken(v) { caption(voice) }
+                    if setup.maker.isEmpty { Text(tr("没读出你上次选的是哪家，点一下要用的那家。")) } else {
+                        HStack(spacing: 6) { dot(setup.using == v.id); Text(standing(v)) }
+                        if v.id == "trial", let left = setup.remaining { Text(left) }
+                        caption(v.about)
+                        if let voice = spoken(v) { caption(voice) }
+                    }
                 }
-                if v.id == "deepseek" { origin }
+                if setup.maker == "deepseek" { origin }
             } footer: { caption(tr("连上的几家点一下就换，会开启新对话。")) }
         } else { Section { origin } }
-        if v.id == "trial" { trial(v) } else { own(v, key) }
+        if v.id == "trial" { trial(v) } else if !setup.maker.isEmpty { own(v, key) }
     }
     @ViewBuilder func own(_ v: Setup.Vendor, _ key: Setup.Key) -> some View {
         Section {

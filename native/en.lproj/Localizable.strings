@@ -310,6 +310,7 @@
 "现在用的是{来源一}那把。填好{来源二}的 Key 就换过去。" = "You're using your {来源一} key. Add your {来源二} key to switch.";
 "存的是{来源一}那把。填好{来源二}的 Key 就换过去。" = "Your {来源一} key is saved. Add your {来源二} key to switch.";
 "正在换过去…" = "Switching…";
+"没读出你上次选的是哪家，点一下要用的那家。" = "Deepfall couldn't read which model you picked last time. Pick it again.";
 "重启后台就能用" = "Restart to use it";
 "填好 Key 就能用" = "Add a key to use it";
 "说话由 {公司} 识别。" = "{公司} turns your speech into text.";

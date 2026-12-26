@@ -138,6 +138,7 @@ const english: Record<string, string> = {
   '被 {公司} 拒绝了，去它的平台看看这把 Key 的权限。': '{公司} turned this key down. Check its permissions on their site.',
   '连不上 {公司}，检查一下网络再试。': "Can't reach {公司}. Check your internet connection and try again.",
   '{公司} 半天没回应，过会儿再试。': "{公司} isn't answering. Try again in a bit.",
+  '没读出你上次选的是哪家模型，先在设置里点一下要用的那家。': "Deepfall couldn't read which model you picked last time. Open Settings and pick it again.",
   '试用要重新验证一下，在设置里再填一次邀请码。': 'Your trial needs to be set up again. Enter your invite code in Settings.',
   '你所在的地区用不了试用，可以填自己的 Key。': "The trial isn't available in your region. You can still use your own key.",
   '这个邀请码的额度用完了。想接着用，在设置里填自己的 Key。': 'This invite code is out of credit. To keep going, add your own key in Settings.',
