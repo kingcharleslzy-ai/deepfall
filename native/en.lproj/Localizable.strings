@@ -493,7 +493,7 @@
 "退出试用" = "Leave the trial";
 "正在退出试用…" = "Leaving the trial…";
 "已退出试用，现在用的是 {模型}。" = "You've left the trial. You're on {模型} now.";
-"已退出试用。选一家填好 Key，就能接着用。" = "You've left the trial. Pick a company and add your key to keep going.";
+"已退出试用。选一家填好 Key，就能接着用。" = "You've left the trial. Pick a model and add your key to keep going.";
 "今天的试用时间用完了，明天接着来。等不及就在设置里换成自己的 Key。" = "That's all the trial time for today. Come back tomorrow, or switch to your own key in Settings.";
 "这个邀请码用不了：可能输错了，或者已经用满、过期了。" = "That code didn't work. Check for typos. It may also be used up or expired.";
 "试的次数太多了，过一会儿再来。" = "Too many tries. Wait a bit and try again.";
