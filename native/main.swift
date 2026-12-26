@@ -52,7 +52,7 @@ final class Entry: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         if string.isEmpty && !hasMarkedText() {
-            ((placeholder.isEmpty ? "想让我帮你做什么？" : placeholder) as NSString).draw(at: NSPoint(x: 11 * zoom, y: placeholder.isEmpty ? 0 : zoom), withAttributes: [
+            ((placeholder.isEmpty ? tr("想让我帮你做什么？") : placeholder) as NSString).draw(at: NSPoint(x: 11 * zoom, y: placeholder.isEmpty ? 0 : zoom), withAttributes: [
                 .foregroundColor: ink(placeholder.isEmpty ? 0.5 : 0.8),
                 .font: placeholder.isEmpty ? font ?? NSFont.systemFont(ofSize: 13 * zoom) : NSFont.systemFont(ofSize: 11 * zoom)])
         }
@@ -422,7 +422,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     // What was already typed, recorded or redirecting goes through, as do stopping and redirecting.
     func held() -> Bool {
         guard holding, !working else { return false }
-        say("马上就升级了，升级好再跟我说", seconds: 5)
+        say(tr("马上就升级了，升级好再跟我说"), seconds: 5)
         return true
     }
     var clipSaved: [[NSPasteboard.PasteboardType: Data]]?, clipOwned = 0, clipTimer: Timer?
@@ -620,7 +620,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             self.useHotkey(self.presets[i].key, self.presets[i].mods, self.presets[i].label, save: true)
         }
         setup.tryPrompt = { [weak self] text in self?.tryPrompt(text) }
-        onboarding.finished = { [weak self] in self?.say("按 " + (self?.shortcut ?? "") + " 就能叫我，随时开始") }
+        onboarding.finished = { [weak self] in self?.say(tr("按 {快捷键} 就能叫我，随时开始", ["快捷键": self?.shortcut ?? ""])) }
         onboarding.office = settings
         // This instance always runs on the host's pipe (see the end of this file).
         // An upgrade over a version without the onboarding has the login item and
@@ -647,7 +647,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         }
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in self?.suspendForLock() }
         // Back from a lock that paused a task: say so once, never continue by itself.
-        let unlocked = { [weak self] (_: Notification) in if self?.lockPaused == true { self?.lockPaused = false; self?.say("刚才锁屏我就停了，活还没干完", seconds: 6) } }
+        let unlocked = { [weak self] (_: Notification) in if self?.lockPaused == true { self?.lockPaused = false; self?.say(tr("刚才锁屏我就停了，活还没干完"), seconds: 6) } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main, using: unlocked)
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main, using: unlocked)
         dress()
@@ -694,7 +694,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                         guard name != key, name.range(of:"[一-龥]", options:.regularExpression) != nil else { continue }
                         names[name] = (names[name] ?? id) == id ? id : ""
                         aliases.insert(name)
-                        local = name
+                        if !Lang.english { local = name }
                     }
                     if catalog[id] == nil { catalog[id] = (local, aliases) }
                 }
@@ -807,8 +807,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                 saved.set(Int(mods), forKey: "hotkey.modifiers")
                 saved.set(label, forKey: "hotkey.label")
             } else { for k in ["hotkey.keyCode", "hotkey.modifiers", "hotkey.label"] { saved.removeObject(forKey: k) } }
-            say("好了，以后按 " + shortcut + " 叫我")
-        } else { say("这个组合被别的应用占了，还用原来的") }
+            say(tr("好了，以后按 {快捷键} 叫我", ["快捷键": shortcut]))
+        } else { say(tr("这个组合被别的应用占了，还用原来的")) }
     }
 
     // A short line in the bar in place of the status; 0 seconds keeps it until cleared.
@@ -831,7 +831,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         if panel.editing { finishEditing() }
         cancelVoice()
         recordFrom = NSWorkspace.shared.frontmostApplication
-        say("按下新快捷键（带 ⌘ ⌃ ⌥ 之一，Esc 取消）", seconds: 0)
+        say(tr("按下新快捷键（带 ⌘ ⌃ ⌥ 之一，Esc 取消）"), seconds: 0)
         panel.recording = true
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
@@ -864,7 +864,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         }
         recordFrom = nil
         if let picked { useHotkey(picked.key, picked.mods, picked.label, save: true) }
-        else { say("没改，还是 " + shortcut) }
+        else { say(tr("没改，还是 {快捷键}", ["快捷键": shortcut])) }
     }
 
     // Hardware idle times carry no key values. Ignore the input that started
@@ -883,7 +883,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     // Back-to-back handoffs with no dispatched input between: wait 3, 6, 12 s, then for a click.
     private var yields = 0
     private var quiet: Double { 3 * Double(1 << max(0, min(yields, 3) - 1)) }
-    var idleLabel: String { yields >= 4 ? "等你忙完点继续" : "你先忙，停手 \(Int(quiet)) 秒我接着弄" }
+    var idleLabel: String { tr(yields >= 4 ? "等你忙完点继续" : "你先忙，停手 {秒} 秒我接着弄", ["秒": Int(quiet)]) }
 
     private func trackInput(_ id: String?) {
         let running = phase == "active"
@@ -952,7 +952,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     private var lockPaused = false, awake: NSObjectProtocol?
     // Keep the display awake only while a task runs: synthetic input does not reset the idle timer.
     private func keepAwake(_ on: Bool) {
-        if on, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: "Deepfall 任务执行中") }
+        if on, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: tr("Deepfall 任务执行中")) }
         else if !on, let awake { ProcessInfo.processInfo.endActivity(awake); self.awake = nil }
     }
     private func suspendForLock() {
@@ -990,19 +990,19 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     func startVoice() {
         guard !hidden, recorder == nil, voice == nil, !awaitingPermission else { return }
-        guard speech else { say("语音还没准备好，等会儿再点麦克风"); return }
+        guard speech else { say(tr("语音还没准备好，等会儿再点麦克风")); return }
         // With no input device the engine still reports a phantom format and installTap raises an uncatchable format-mismatch exception; fall back to typing.
         guard AVCaptureDevice.default(for: .audio) != nil else {
             edit()
-            if UserDefaults.standard.object(forKey: "hint.noMic") as? Bool ?? true { say("没找到麦克风，直接打字跟我说吧", seconds: 6) }
+            if UserDefaults.standard.object(forKey: "hint.noMic") as? Bool ?? true { say(tr("没找到麦克风，直接打字跟我说吧"), seconds: 6) }
             return
         }
-        let denied = "麦克风权限没开：去 系统设置 › 隐私与安全性 › 麦克风 打开 Deepfall，或者直接打字跟我说"
+        let denied = tr("麦克风权限没开：去 系统设置 › 隐私与安全性 › 麦克风 打开 Deepfall，或者直接打字跟我说")
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: break
         case .notDetermined:
             awaitingPermission = true
-            say("等你点允许麦克风…", seconds: 0)
+            say(tr("等你点允许麦克风…"), seconds: 0)
             // A background accessory app's request can sit behind the front app: come forward first.
             NSApp.activate(ignoringOtherApps: true)
             AVCaptureDevice.requestAccess(for: .audio) { ok in
@@ -1019,7 +1019,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         session.gate.utterance = { [weak self, weak session] audio in
             guard let self, let session, self.voice === session, !self.hidden, !self.held() else { return }
             guard self.queue.count < 2 else {
-                self.cancelVoice(); self.say("说得太快我没跟上，先关麦了，后面几句没做"); return
+                self.cancelVoice(); self.say(tr("说得太快我没跟上，先关麦了，后面几句没做")); return
             }
             self.queue.append(audio)
             self.transcribeNext()
@@ -1027,8 +1027,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         session.gate.failure = { [weak self, weak session] reason in
             guard let self, let session, self.voice === session else { return }
             self.cancelVoice()
-            self.say(reason == .device ? "耳机或麦克风断开了，我先关麦，接好再按一次快捷键"
-                : reason == .silent ? "麦克风没有声音，我先关麦了：看看耳机开没开，或在系统声音设置里换个默认麦克风，也可以直接打字。" : "声音断了，我先关麦，你再说一次", seconds: reason == .silent ? 8 : 5)
+            self.say(reason == .device ? tr("耳机或麦克风断开了，我先关麦，接好再按一次快捷键")
+                : reason == .silent ? tr("麦克风没有声音，我先关麦了：看看耳机开没开，或在系统声音设置里换个默认麦克风，也可以直接打字。") : tr("声音断了，我先关麦，你再说一次"), seconds: reason == .silent ? 8 : 5)
         }
         // 准备中 until audio really arrives, 在听你说 while speech is heard.
         let changed: (Bool) -> Void = { [weak self, weak session] _ in
@@ -1037,7 +1037,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         }
         session.watch.changed = changed
         session.gate.speakingChanged = changed
-        do { try session.start() } catch { say("麦克风打不开，先打字跟我说吧"); return }
+        do { try session.start() } catch { say(tr("麦克风打不开，先打字跟我说吧")); return }
         voice = session
         notice = ""
         hint?.invalidate()
@@ -1048,7 +1048,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         guard voice != nil, !hidden, pending == nil, !queue.isEmpty else { return }
         let audio = queue.removeFirst()
         guard let path = Voice.write(audio) else {
-            cancelVoice(); say("录音没准备好，我先关麦了"); return
+            cancelVoice(); say(tr("录音没准备好，我先关麦了")); return
         }
         pendingBytes = audio.count
         let id = UUID().uuidString
@@ -1164,7 +1164,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         pet.broken = { [weak self, weak pet] in
             guard let self, let pet, self.mascot === pet else { return }
             self.mascot = nil
-            if self.warned.insert(pet.dir.path).inserted { self.say("这个桌宠形象读不了，先用极简胶囊", seconds: 6) } else { self.render() }
+            if self.warned.insert(pet.dir.path).inserted { self.say(tr("这个桌宠形象读不了，先用极简胶囊"), seconds: 6) } else { self.render() }
         }
         mascot = pet
         wasEmpty = false
@@ -1190,18 +1190,18 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     @objc func toggleLook() { setLook(look == "capsule" ? "bluebell" : "capsule") }
     func importSkin() {
-        guard !holding else { settings.skinNote = "马上就升级了，升级好再导入"; return }
+        guard !holding else { settings.skinNote = tr("马上就升级了，升级好再导入"); return }
         let picker = NSOpenPanel()
-        (picker.canChooseDirectories, picker.canChooseFiles, picker.prompt) = (true, false, "导入")
-        picker.message = "选一个皮肤文件夹：含 skin.json、社区 pet.json，或只有一张 PNG"
+        (picker.canChooseDirectories, picker.canChooseFiles, picker.prompt) = (true, false, tr("导入"))
+        picker.message = tr("选一个皮肤文件夹：含 skin.json、社区 pet.json，或只有一张 PNG")
         NSApp.activate()
         guard picker.runModal() == .OK, let url = picker.url else { return }
-        settings.skinNote = "正在导入…"
+        settings.skinNote = tr("正在导入…")
         Mascot.install(url) { [weak self] result in
             guard let self else { return }
             switch result {
-            case .success(let id): self.settings.skinNote = "已导入"; self.settings.refresh(); self.setLook("skin:" + id)
-            case .failure(let e): self.settings.skinNote = "没导入：" + ((e as? Refusal)?.why ?? e.localizedDescription)
+            case .success(let id): self.settings.skinNote = tr("已导入"); self.settings.refresh(); self.setLook("skin:" + id)
+            case .failure(let e): self.settings.skinNote = tr("没导入：{原因}", ["原因": (e as? Refusal)?.why ?? e.localizedDescription])
             }
         }
     }
@@ -1311,7 +1311,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             row.target = self
             return row
         }
-        _ = item((hidden ? "唤出小窗   " : "收起小窗   ") + shortcut, "toggle")
+        _ = item((hidden ? tr("唤出小窗") : tr("收起小窗")) + "   " + shortcut, "toggle")
         if !actions.isEmpty {
             let saved = NSMenu()
             for a in actions {
@@ -1319,23 +1319,23 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                                         action: #selector(useFavorite(_:)), keyEquivalent: "")
                 (row.representedObject, row.target) = (a.id, self)
             }
-            menu.addItem(withTitle: "快捷动作", action: nil, keyEquivalent: "").submenu = saved
+            menu.addItem(withTitle: tr("快捷动作"), action: nil, keyEquivalent: "").submenu = saved
         }
-        item("这次只教我：圈出来，你自己点", "teach").state = teach ? .on : .off
+        item(tr("这次只教我：圈出来，你自己点"), "teach").state = teach ? .on : .off
         // Also while stopping or not confirmed stopped: a stop may be asked again.
-        if working { _ = item("停止当前任务", "stop") }
-        if phase == "paused" && yieldId == nil { _ = item("继续会话", "resume") }
-        if yieldId != nil && yields >= 4 { _ = item("继续任务", "continue") }
-        if let v = newVersion { _ = item("立即升级到 \(v)", "update") }
+        if working { _ = item(tr("停止当前任务"), "stop") }
+        if phase == "paused" && yieldId == nil { _ = item(tr("继续会话"), "resume") }
+        if yieldId != nil && yields >= 4 { _ = item(tr("继续任务"), "continue") }
+        if let v = newVersion { _ = item(tr("立即升级到 {版本}", ["版本": v]), "update") }
         #if DEEPFALL_SPARKLE
-        if updates?.waits == true { _ = item("先不升级", "update-cancel") }
+        if updates?.waits == true { _ = item(tr("先不升级"), "update-cancel") }
         #endif
         menu.addItem(.separator())
-        menu.addItem(withTitle: look == "capsule" ? "开启桌面宠物蓝铃" : "切换回极简胶囊", action: #selector(toggleLook), keyEquivalent: "").target = self
-        item("设置…", "settings").keyEquivalent = ","
+        menu.addItem(withTitle: look == "capsule" ? tr("开启桌面宠物蓝铃") : tr("切换回极简胶囊"), action: #selector(toggleLook), keyEquivalent: "").target = self
+        item(tr("设置…"), "settings").keyEquivalent = ","
         menu.addItem(.separator())
-        _ = item("重启后台", "restart")
-        _ = item("退出 Deepfall", "quit")
+        _ = item(tr("重启后台"), "restart")
+        _ = item(tr("退出 Deepfall"), "quit")
         return menu
     }
 
@@ -1348,8 +1348,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             // deleted or renamed, it stays that way. It is an ordinary line, so it costs nothing until it is tapped.
             if !saved.bool(forKey: "actions.look"), var raw = saved.array(forKey: "actions") {
                 saved.set(true, forKey: "actions.look")
-                var look = Act(text: "看看我最前面的窗口在忙什么，给我一两句实用建议，或者问我要不要顺手帮忙。", run: true)
-                look.name = "看看我在忙啥"
+                var look = Act(text: tr("看看我最前面的窗口在忙什么，给我一两句实用建议，或者问我要不要顺手帮忙。"), run: true)
+                look.name = tr("看看我在忙啥")
                 if raw.count < 12, !raw.contains(where: { Act($0).map { Quick.norm($0.name) == Quick.norm(look.name) } ?? false }) { raw.append(look.dict); saved.set(raw, forKey: "actions") }
             }
             return saved.array(forKey: "actions")
@@ -1358,8 +1358,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     var actions: [Act] { (actionsRaw ?? []).compactMap { Act($0) } }
     @discardableResult func saveAct(_ a: Act) -> String? {
-        guard var raw = actionsRaw else { return "快捷动作的数据读不了，先别改。" }
-        if let i = raw.firstIndex(where: { Act($0)?.id == a.id }) { raw[i] = a.dict } else if raw.count < 12 { raw.append(a.dict) } else { return "最多存 12 条，先删几条。" }
+        guard var raw = actionsRaw else { return tr("快捷动作的数据读不了，先别改。") }
+        if let i = raw.firstIndex(where: { Act($0)?.id == a.id }) { raw[i] = a.dict } else if raw.count < 12 { raw.append(a.dict) } else { return tr("最多存 12 条，先删几条。") }
         actionsRaw = raw
         return nil
     }
@@ -1376,7 +1376,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     let cards = SlipWindow()
     var memo = [String](), memoUndo: [String]?, memoSaving: (id: String, draft: String?)?
-    func note(_ title: String, _ button: (String, () -> Void) = ("知道了", {}), seconds: Double = 8) {
+    func note(_ title: String, _ button: (String, () -> Void) = (tr("知道了"), {}), seconds: Double = 8) {
         let shown = Slip(title, [button])
         card = shown
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self, weak shown] in if let shown, self?.card === shown { self?.card = nil } }
@@ -1386,7 +1386,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         if Quick.stopping(text) { return false }
         let name = Quick.norm(text), hits = actions.filter { $0.run && Quick.norm($0.name) == name }
         if hits.count == 1, let a = hits.first {
-            if voice && !queue.isEmpty { card = Slip("要执行「\(a.name)」吗", [("执行", { self.run(a) }), ("取消", {})]) } else { run(a) }
+            if voice && !queue.isEmpty { card = Slip(tr("要执行「{动作}」吗", ["动作": a.name]), [(tr("执行"), { self.run(a) }), (tr("取消"), {})]) } else { run(a) }
             return true
         }
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1422,11 +1422,11 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         if items.contains(where: Quick.secretLike) { settings.memoNote = tr("这条像密码或密钥，我不记。"); return }
         if settings.stalePlugin != nil { settings.memoNote = tr("后台插件还没升级好，升级后再存。"); return say(settings.memoNote) }
         let wait = UUID().uuidString
-        (memoSaving, memoUndo, settings.memoNote) = ((wait, draft), undo, "正在保存…")
+        (memoSaving, memoUndo, settings.memoNote) = ((wait, draft), undo, tr("正在保存…"))
         send(items, as: "memo", id: wait)
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
             guard let self, self.memoSaving?.id == wait else { return }
-            (self.memoSaving, self.memoUndo, self.settings.memoNote) = (nil, nil, "后台没有回音，没存上，稍后再试。")
+            (self.memoSaving, self.memoUndo, self.settings.memoNote) = (nil, nil, tr("后台没有回音，没存上，稍后再试。"))
             self.render()
         }
     }
@@ -1439,7 +1439,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         input.string = line
         input.walk = nil
         input.didChangeText()
-        if phase == "active" || yieldId != nil { say("放进输入框了，等手上这件做完再发", seconds: 5) } else { edit() }
+        if phase == "active" || yieldId != nil { say(tr("放进输入框了，等手上这件做完再发"), seconds: 5) } else { edit() }
     }
 
     // Regular apps the user can add to the block list; empty list means every app may be operated.
@@ -1455,8 +1455,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     }
     @objc func pickApp() {
         let picker = NSOpenPanel()
-        picker.title = "选择要禁止 Deepfall 操作的应用"
-        picker.prompt = "加入禁止名单"
+        picker.title = tr("选择要禁止 Deepfall 操作的应用")
+        picker.prompt = tr("加入禁止名单")
         picker.allowedContentTypes = [.application]
         picker.allowsMultipleSelection = true
         picker.canChooseDirectories = false
@@ -1474,7 +1474,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     @objc func choose(_ sender: NSMenuItem) {
         guard let action = sender.representedObject as? String else { return }
         switch action {
-        case "teach": teach.toggle(); teachAt = ProcessInfo.processInfo.systemUptime; say(teach ? "只教我：我只圈出来不动手，你自己点" : "回到替你操作")
+        case "teach": teach.toggle(); teachAt = ProcessInfo.processInfo.systemUptime; say(teach ? tr("只教我：我只圈出来不动手，你自己点") : tr("回到替你操作"))
         case "settings": openSettings()
         case "toggle": if hidden { edit() } else { collapse() }
         case "stop": stopNow()
@@ -1484,7 +1484,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         #endif
         case "continue": emit("idle", id: yieldId)
         // As settings does, with the login item's account kept: the host ends its session and answers `restart`.
-        case "restart": onboarding.setup.keepAccount = true; say("正在重启后台…"); emit(action)
+        case "restart": onboarding.setup.keepAccount = true; say(tr("正在重启后台…")); emit(action)
         // The host sees its pipe close and exits with the panel.
         case "quit": NSApp.terminate(nil)
         default: emit(action)
@@ -1507,11 +1507,11 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             } else {
                 if text.isEmpty {
                     // At least 0.8 s of speech came back empty: say so; a cough or a click stays quiet.
-                    if pendingBytes >= 25600 { say("没听清，再说一次", seconds: 3) } else { render() }
+                    if pendingBytes >= 25600 { say(tr("没听清，再说一次"), seconds: 3) } else { render() }
                 } else if !divert(text, voice: true, send: { self.context(); self.emit("submit", text: text) }) {
                     context()
                     emit("submit", text: text)
-                    say(tr("已听清：") + text)
+                    say(tr("已听清：{文字}", ["文字": text]))
                     heard = told
                 }
                 transcribeNext()
@@ -1537,9 +1537,9 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                 tray.length = yieldId == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
                 tray.button?.imagePosition = .imageLeading
             }
-            tray.button?.title = yieldId == nil ? "" : yields >= 4 ? " 等你忙完点继续" : " 歇会儿"
+            tray.button?.title = yieldId == nil ? "" : " " + (yields >= 4 ? tr("等你忙完点继续") : tr("歇会儿"))
             tray.button?.toolTip = yieldId == nil ? "Deepfall  " + shortcut : idleLabel
-            if wasYielding && phase == "ready" && !hidden { say("你停手了，我接着弄", seconds: 3) }
+            if wasYielding && phase == "ready" && !hidden { say(tr("你停手了，我接着弄"), seconds: 3) }
             detail = data["detail"] as? String ?? ""
             if phase != "active" { beat = "" }
             if phase != "ready" { finished = false }
@@ -1563,7 +1563,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             bubble.cancel()
             flash?.invalidate()
             error = false
-            reply = "已完成"
+            reply = tr("已完成")
             showReply = false
             finished = true
             if let mascot { mascot.flash("done"); hidden = false }
@@ -1599,7 +1599,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                 UserDefaults.standard.removeObject(forKey: "upgrade.to")
                 // The upgrade window waits for this report before it leaves.
                 DistributedNotificationCenter.default().postNotificationName(.init("app.deepfall.upgraded"), object: nil, userInfo: nil, deliverImmediately: true)
-                say("升级好了，现在是 Deepfall " + settings.version, seconds: 5)
+                say(tr("升级好了，现在是 Deepfall {版本}", ["版本": settings.version]), seconds: 5)
             }
             return
         case "restart": settings.relaunch(); return
@@ -1628,7 +1628,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         case "unsent":
             submitted = false
             if input.string.isEmpty { input.string = text }
-            note((input.history.last ?? "快捷动作") + " · 未发送")
+            note(tr("{动作} · 未发送", ["动作": input.history.last ?? tr("快捷动作")]))
             return
         case "memo": memo = data["items"] as? [String] ?? []; settings.changed(); return
         case "memoSaved", "memoError":
@@ -1638,8 +1638,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                 memo = data["items"] as? [String] ?? memo
                 if let draft = saving.draft, settings.memoText == draft { settings.memoText = nil }
             }
-            settings.memoNote = type == "memoSaved" ? "已保存，下次新对话生效。" : text
-            if type == "memoSaved", let undo = memoUndo { note("记下了，下次新对话生效", ("撤销", { self.saveMemo(undo) }), seconds: 6) }
+            settings.memoNote = type == "memoSaved" ? tr("已保存，下次新对话生效。") : text
+            if type == "memoSaved", let undo = memoUndo { note(tr("记下了，下次新对话生效"), (tr("撤销"), { self.saveMemo(undo) }), seconds: 6) }
             else if memoUndo != nil { say(text) }
             memoUndo = nil
         case "clip": clip(data["path"] as? String ?? "", image: data["as"] as? String == "image", id: data["id"] as? String); return
@@ -1747,12 +1747,14 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         // and what is measured in real points is divided back. At 标准 nothing changes.
         let z = zoom
         func at(_ r: NSRect) -> NSRect { z == 1 ? r : NSRect(x: round(r.minX * z), y: round(r.minY * z), width: round(r.width * z), height: round(r.height * z)) }
-        let compact: CGFloat = (editing ? (running ? 270 : 232) : (running ? (beating ? 400 : 256) : 188)) + (marking ? 64 : 0)
+        // English lines run longer than the Chinese ones, so the bar is wider for them.
+        let fit = { (zh: CGFloat, en: CGFloat) in Lang.english ? en : zh }
+        let compact: CGFloat = (editing ? (running ? fit(270, 304) : fit(232, 264)) : (running ? (beating ? fit(400, 480) : fit(256, 304)) : fit(188, 228))) + (marking ? 64 : 0)
         // A notice or the handoff line is shown whole: the bar widens for it instead of cutting it off.
         let aside = yieldId != nil ? idleLabel : notice
         let said = ceil((aside as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11 * z, weight: .medium)]).width / z)
         let width: CGFloat = max(tracing ? 400 : 0, showText ? 306 : aside.isEmpty ? compact
-            : min(520, max(yieldId != nil ? 276 : 292, said + (beating ? 275 : running ? 215 : 160))))
+            : min(fit(520, 700), max(yieldId != nil ? 276 : 292, said + (beating ? 275 : running ? 215 : 160))))
         let maxHeight: CGFloat = 104
         let textWidth = width - 40
         let changed = showText && caption.string != text
@@ -1804,21 +1806,22 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         glass.frame = face
         glass.layer?.cornerRadius = 17 * z
         let listening = voice != nil
-        let status = ["active": "在忙", "stopping": "正在停", "blocked": "要你看下", "paused": "歇会儿"]
-        let state = finished ? "已完成" : beating ? beat : status[phase] ?? (teach ? "只教我" : "Deepfall")
+        let status = ["active": tr("在忙"), "stopping": tr("正在停"), "blocked": tr("要你看下"), "paused": tr("歇会儿")]
+        let state = finished ? tr("已完成") : beating ? beat : status[phase] ?? (teach ? tr("只教我") : "Deepfall")
         let clock = started.map { (date: Date) -> String in
-            let t = Int(-date.timeIntervalSinceNow), used = t < 60 ? "\(t) 秒" : String(format: "%d 分 %02d 秒", t / 60, t % 60)
-            return (steps > 0 ? "第 \(steps) 步 · 已用 " : "已用 ") + used
+            let t = Int(-date.timeIntervalSinceNow)
+            let used = t < 60 ? tr("{秒} 秒", ["秒": t]) : tr("{分} 分 {秒} 秒", ["分": t / 60, "秒": String(format: "%02d", t % 60)])
+            return tr(steps > 0 ? "第 {步} 步 · 已用 {用时}" : "已用 {用时}", ["步": steps, "用时": used])
         }
-        let prompt = pending != nil ? "识别中" : voice.map { !$0.watch.ready ? "准备中…" : $0.gate.speaking ? "在听你说…" : "正在听" } ?? (phase == "active" ? clock : nil) ?? "点击打字"
+        let prompt = pending != nil ? tr("识别中") : voice.map { !$0.watch.ready ? tr("准备中…") : $0.gate.speaking ? tr("在听你说…") : tr("正在听") } ?? (phase == "active" ? clock : nil) ?? tr("点击打字")
         let label = yieldId != nil ? idleLabel : notice.isEmpty ? prompt : notice
         if !finished && !running && !listening, let logo = whale.image {
             title.image = logo
         } else {
             title.image = NSImage(systemSymbolName: finished ? "checkmark.circle.fill" : "waveform", accessibilityDescription: nil)
         }
-        title.setAccessibilityLabel(state + "，" + label)
-        title.toolTip = !notice.isEmpty ? notice : detail.isEmpty ? "输入指令" : detail
+        title.setAccessibilityLabel(tr("{状态}，{说明}", ["状态": state, "说明": label]))
+        title.toolTip = !notice.isEmpty ? notice : detail.isEmpty ? tr("输入指令") : detail
         let y = height - 31
         let micX = width - (running ? 81 : 36)
         // After a task the arrow stays while there is a log to open again.
@@ -1839,7 +1842,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         title.frame = at(NSRect(x: 14, y: y, width: right - 15, height: 28))
         title.isHidden = editing
         // The bar's title is hidden while typing, so a notice shows in the empty box instead.
-        input.placeholder = editing ? notice.isEmpty && teach ? "只教我：想学哪一步？我圈出来你自己点" : notice : ""
+        input.placeholder = editing ? notice.isEmpty && teach ? tr("只教我：想学哪一步？我圈出来你自己点") : notice : ""
         closeButton.frame = at(NSRect(x: 1, y: height - 16, width: 22, height: 22))
         stop.isHidden = !running
         stop.frame = at(NSRect(x: width - 49, y: y + 2, width: 42, height: 24))
@@ -1848,7 +1851,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         whale.frame = at(mark)
         box.isHidden = !editing
         send.isHidden = !editing
-        let micLabel = listening || awaitingPermission ? "关闭麦克风" : "开启连续语音"
+        let micLabel = listening || awaitingPermission ? tr("关闭麦克风") : tr("开启连续语音")
         mic.image = NSImage(systemSymbolName: listening ? "mic.fill" : "mic", accessibilityDescription: micLabel)
         mic.setAccessibilityLabel(micLabel)
         mic.toolTip = micLabel
@@ -1856,7 +1859,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         mic.frame = at(NSRect(x: micX, y: y, width: 28, height: 28))
         peek.isHidden = !peeking
         peek.frame = at(NSRect(x: micX - 24, y: y + 3, width: 22, height: 22))
-        peek.image = NSImage(systemSymbolName: tracing ? "chevron.up.circle" : "chevron.down.circle", accessibilityDescription: "实时查看操作与代码")
+        peek.image = NSImage(systemSymbolName: tracing ? "chevron.up.circle" : "chevron.down.circle", accessibilityDescription: tr("实时查看操作与代码"))
         drawer.isHidden = !tracing
         if editing {
             let left: CGFloat = whale.image == nil ? 12 : mark.maxX - 4

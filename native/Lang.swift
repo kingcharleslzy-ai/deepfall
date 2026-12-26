@@ -28,6 +28,8 @@ enum Lang {
             saved.set([english ? "en" : "zh-Hans"], forKey: "AppleLanguages")
             saved.set(true, forKey: "lang.forced")
         }
+        // The plugin's scripts started from here say their steps in it too.
+        setenv("DEEPFALL_LANG", english ? "en" : "zh", 1)
     }
 }
 // One pass, so what goes into a slot is never read as a slot again; a slot with no value here stays as it is written.

@@ -76,7 +76,7 @@ final class AutoUpdate: NSObject, ObservableObject, SPUUpdaterDelegate, SPUStand
     // mark the version skipped (SPUUserDriver.h; SPUCoreBasedUpdateDriver.m cancelUpdate);
     // .dismiss would still install it when the app quits.
     func cancel() {
-        app.say("好，这次先不升级。想升级了，去设置里点「检查更新」", seconds: 5)
+        app.say(tr("好，这次先不升级。想升级了，去设置里点「检查更新」"), seconds: 5)
         finish(.skip)
     }
     // Taken and cleared before it resumes; handed to Sparkle, the hold stays.

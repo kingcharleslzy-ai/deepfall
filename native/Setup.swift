@@ -16,24 +16,24 @@ final class Setup: ObservableObject {
         var header = "Authorization"
         // The id the host knows: both Kimi sides are one choice.
         var maker: String { id == "kimi-intl" ? "kimi" : id }
-        var side: String { id == "kimi-intl" ? "海外" : "国内" }
+        var side: String { id == "kimi-intl" ? tr("海外") : tr("国内") }
         var item: String { id == "deepseek" ? Setup.service : Setup.service + "." + id }
     }
-    static let vendors = [
+    static var vendors: [Vendor] { [
         Vendor(id: "deepseek", name: "DeepSeek", company: "DeepSeek", list: "https://api.deepseek.com/models",
-               about: "默认用它，花得最少。填 DeepSeek 平台的 Key，或者直接用本机日常 DSH 的登录。",
-               links: [("去 DeepSeek 平台拿 Key", "https://platform.deepseek.com/api_keys")]),
+               about: tr("默认用它，花得最少。填 DeepSeek 平台的 Key，或者直接用本机日常 DSH 的登录。"),
+               links: [(tr("去 DeepSeek 平台拿 Key"), "https://platform.deepseek.com/api_keys")]),
         Vendor(id: "openai", name: "GPT", company: "OpenAI", list: "https://api.openai.com/v1/models",
-               about: "用你自己的 OpenAI Key，用多少付多少。ChatGPT 会员不带 Key，要在平台上另建一把。",
-               links: [("去 OpenAI 平台拿 Key", "https://platform.openai.com/api-keys")]),
+               about: tr("用你自己的 OpenAI Key，用多少付多少。ChatGPT 会员不带 Key，要在平台上另建一把。"),
+               links: [(tr("去 OpenAI 平台拿 Key"), "https://platform.openai.com/api-keys")]),
         Vendor(id: "gemini", name: "Gemini", company: "Google", list: "https://generativelanguage.googleapis.com/v1beta/models",
-               about: "用你自己的 Google Key，用多少付多少。Google AI 会员每月送额度，先领再建 Key。",
-               links: [("领每月送的额度", "https://aistudio.google.com/prompts/new_chat?dialog=gdp-claim-credits"), ("去建一把 Key", "https://aistudio.google.com/apikey")],
+               about: tr("用你自己的 Google Key，用多少付多少。Google AI 会员每月送额度，先领再建 Key。"),
+               links: [(tr("领每月送的额度"), "https://aistudio.google.com/prompts/new_chat?dialog=gdp-claim-credits"), (tr("去建一把 Key"), "https://aistudio.google.com/apikey")],
                header: "x-goog-api-key"),
         Vendor(id: "kimi", name: "Kimi", company: "Kimi", list: "https://api.kimi.com/coding/v1/models",
-               about: "用 Kimi 会员自带的 Key，算在会员额度里。", links: [("去 Kimi 会员页拿 Key", "https://www.kimi.com/code/console")]),
+               about: tr("用 Kimi 会员自带的 Key，算在会员额度里。"), links: [(tr("去 Kimi 会员页拿 Key"), "https://www.kimi.com/code/console")]),
         Vendor(id: "kimi-intl", name: "Kimi", company: "Kimi", list: "https://api.kimi.ai/coding/v1/models",
-               about: "用 Kimi 会员自带的 Key，算在会员额度里。", links: [("去 Kimi 会员页拿 Key", "https://www.kimi.ai/code/console")])]
+               about: tr("用 Kimi 会员自带的 Key，算在会员额度里。"), links: [(tr("去 Kimi 会员页拿 Key"), "https://www.kimi.ai/code/console")])] }
     static let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Deepfall")
     // The plugin in the profile the login item names, else the default one.
     static var plugin: String { (agent["DEEPFALL_HOME"] ?? support.appendingPathComponent("home").path) + "/profiles/deepfall/node_modules/dsh-flash-control" }
@@ -131,8 +131,8 @@ final class Setup: ObservableObject {
     @Published var frame: Frame = UserDefaults.standard.bool(forKey: "frame.ok") ? .ok : .none
     var frameNote: String? {
         switch frame {
-        case .asking: return "系统如果再弹出询问，点一下「允许」，以后干活就不再问啦"
-        case .failed: return "还没看到画面：屏上要有一个别的窗口（比如系统设置），系统再问时点「允许」，重开本页会再试一次"
+        case .asking: return tr("系统如果再弹出询问，点一下「允许」，以后干活就不再问啦")
+        case .failed: return tr("还没看到画面：屏上要有一个别的窗口（比如系统设置），系统再问时点「允许」，重开本页会再试一次")
         default: return nil
         }
     }
@@ -177,7 +177,7 @@ final class Setup: ObservableObject {
         guard !bridged, job == nil, install != .done else { return }
         let res = Bundle.main.resourceURL!
         guard let script = Bundle.main.path(forResource: "install", ofType: "sh") else {
-            install = .failed("安装包不完整，请重新下载 Deepfall。"); installed(false); return
+            install = .failed(tr("安装包不完整，请重新下载 Deepfall。")); installed(false); return
         }
         var args = [script, "--from-app"]
         if let tgz = (try? FileManager.default.contentsOfDirectory(atPath: res.path))?.first(where: { $0.hasPrefix("dsh-flash-control-") && $0.hasSuffix(".tgz") }) {
@@ -214,22 +214,22 @@ final class Setup: ObservableObject {
                 guard let self else { return }
                 self.job = nil
                 self.clock?.invalidate()
-                self.install = p.terminationStatus == 0 ? .done : .failed(last.isEmpty ? "没装成，点“重试”再来一次。" : last)
+                self.install = p.terminationStatus == 0 ? .done : .failed(last.isEmpty ? tr("没装成，点“重试”再来一次。") : last)
                 self.installed(p.terminationStatus == 0)
             }
         }
         install = .running
         progress = 0.02
-        step = "准备安装"
+        step = tr("准备安装")
         elapsed = 0
         clock?.invalidate()
         clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.elapsed += 1 }
         job = p
-        if (try? p.run()) == nil { job = nil; clock?.invalidate(); install = .failed("无法启动安装程序。"); installed(false) }
+        if (try? p.run()) == nil { job = nil; clock?.invalidate(); install = .failed(tr("无法启动安装程序。")); installed(false) }
     }
     // The running step with the time it has taken; past a minute, a word about slow networks.
     var stepLine: String {
-        step + "（\(Int(progress * 100))%，已用 \(elapsed) 秒）" + (elapsed > 60 ? "\n网速慢时可能要几分钟，别关窗口" : "")
+        tr("{步骤}（{百分比}%，已用 {秒} 秒）", ["步骤": step, "百分比": Int(progress * 100), "秒": elapsed]) + (elapsed > 60 ? "\n" + tr("网速慢时可能要几分钟，别关窗口") : "")
     }
     private func parse(_ line: String, _ last: inout String) {
         let parts = line.split(separator: ":", maxSplits: 2).map(String.init)
@@ -274,7 +274,7 @@ final class Setup: ObservableObject {
     func verify(_ text: String, _ v: Vendor) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard value.range(of: "^[A-Za-z0-9_.-]{16,200}$", options: .regularExpression) != nil else {
-            checks[v.id] = .rejected("这不像 \(v.company) 的 Key，请完整复制后再粘贴。"); return
+            checks[v.id] = .rejected(tr("这不像 {公司} 的 Key，请完整复制后再粘贴。", ["公司": v.company])); return
         }
         checks[v.id] = .checking
         let turn = asking[v.id, default: 0] + 1
@@ -287,7 +287,7 @@ final class Setup: ObservableObject {
                 guard let self, self.asking[v.id] == turn else { return }
                 if let refused { self.checks[v.id] = .rejected(refused); return }
                 guard Setup.run("/usr/bin/security", ["-i"], input: "add-generic-password -U -a Deepfall -s \(v.item) -w \"\(value)\"\n") == 0 else {
-                    self.checks[v.id] = .rejected("钥匙串没有保存成功，请再试一次。"); return
+                    self.checks[v.id] = .rejected(tr("钥匙串没有保存成功，请再试一次。")); return
                 }
                 self.checks[v.id] = nil
                 self.saved.insert(v.id)
@@ -311,7 +311,7 @@ final class Setup: ObservableObject {
     // Deletes this vendor's key only; the host lets go of it at the restart that follows.
     func drop(_ v: Vendor) -> Bool {
         asking[v.id, default: 0] += 1
-        guard erase(v) else { checks[v.id] = .rejected("钥匙串没有删成功，请再试一次。"); return false }
+        guard erase(v) else { checks[v.id] = .rejected(tr("钥匙串没有删成功，请再试一次。")); return false }
         checks[v.id] = nil
         // DeepSeek goes back to the source the login item has, so a key stored over the daily login leaves that login in use.
         if v.id == "deepseek" {
@@ -329,13 +329,13 @@ final class Setup: ObservableObject {
         if [200, 402, 429].contains(status) { return nil }
         let error = (body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["error"] as? [String: Any]
         let reasons = (error?["details"] as? [[String: Any]] ?? []).compactMap { $0["reason"] as? String }
-        if status == 401 || reasons.contains("API_KEY_INVALID") { return "\(v.company) 不认这把 Key，看看是不是没复制全，或者已经删掉了。" }
+        if status == 401 || reasons.contains("API_KEY_INVALID") { return tr("{公司} 不认这把 Key，看看是不是没复制全，或者已经删掉了。", ["公司": v.company]) }
         // Google uses the one status for a region and for a project without billing: only its message tells them apart.
         let held = error?["status"] as? String == "FAILED_PRECONDITION"
         if error?["code"] as? String == "unsupported_country_region_territory" || held && (error?["message"] as? String ?? "").contains("location") {
-            return "\(v.company) 说你现在的网络所在地区用不了，换个网络再试。"
+            return tr("{公司} 说你现在的网络所在地区用不了，换个网络再试。", ["公司": v.company])
         }
-        return status == 403 || held ? "被 \(v.company) 拒绝了，去它的平台看看这把 Key 的权限。" : "连不上 \(v.company)，请检查网络后重试。"
+        return tr(status == 403 || held ? "被 {公司} 拒绝了，去它的平台看看这把 Key 的权限。" : "连不上 {公司}，请检查网络后重试。", ["公司": v.company])
     }
 
     // Accessibility and screen recording belong to DSH Computer Use: only the host can tell.
@@ -359,12 +359,12 @@ final class Setup: ObservableObject {
     }
     // Where macOS lists the control grant: Accessibility before 27, Device Control and Data
     // Access from 27, and from 27.3 possibly the per-app System & App Protection Override.
-    static let controlHint: String = {
+    static var controlHint: String {
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        if v.majorVersion < 27 { return "在「辅助功能」列表里打开 DSH Computer Use。" }
-        if v.majorVersion == 27, v.minorVersion < 3 { return "在「设备控制和数据访问」里打开 DSH Computer Use。" }
-        return "系统可能打开「系统与 App 保护覆盖」：找到 DSH Computer Use，按需选择允许控制的应用；屏幕录制需另开。也可手动前往「系统设置 → 隐私与安全性」。"
-    }()
+        if v.majorVersion < 27 { return tr("在「辅助功能」列表里打开 DSH Computer Use。") }
+        if v.majorVersion == 27, v.minorVersion < 3 { return tr("在「设备控制和数据访问」里打开 DSH Computer Use。") }
+        return tr("系统可能打开「系统与 App 保护覆盖」：找到 DSH Computer Use，按需选择允许控制的应用；屏幕录制需另开。也可手动前往「系统设置 → 隐私与安全性」。")
+    }
     func open(_ pane: String) {
         if pane == "Privacy_Microphone", microphone == .notDetermined {
             AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { self.refresh() } }
@@ -407,12 +407,12 @@ final class Setup: ObservableObject {
         let main = NSMenu(), appItem = NSMenuItem(), editItem = NSMenuItem()
         appItem.submenu = NSMenu()
         // Reaches the panel's openSettings through the responder chain; disabled where there is none.
-        appItem.submenu?.addItem(withTitle: "设置…", action: #selector(Deepfall.openSettings), keyEquivalent: ",")
-        appItem.submenu?.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let edit = NSMenu(title: "编辑")
-        for (title, action, key) in [("撤销", Selector(("undo:")), "z"), ("重做", Selector(("redo:")), "Z"),
-                                     ("剪切", #selector(NSText.cut(_:)), "x"), ("复制", #selector(NSText.copy(_:)), "c"),
-                                     ("粘贴", #selector(NSText.paste(_:)), "v"), ("全选", #selector(NSText.selectAll(_:)), "a")] {
+        appItem.submenu?.addItem(withTitle: tr("设置…"), action: #selector(Deepfall.openSettings), keyEquivalent: ",")
+        appItem.submenu?.addItem(withTitle: tr("关闭窗口"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = NSMenu(title: tr("编辑"))
+        for (title, action, key) in [(tr("撤销"), Selector(("undo:")), "z"), (tr("重做"), Selector(("redo:")), "Z"),
+                                     (tr("剪切"), #selector(NSText.cut(_:)), "x"), (tr("复制"), #selector(NSText.copy(_:)), "c"),
+                                     (tr("粘贴"), #selector(NSText.paste(_:)), "v"), (tr("全选"), #selector(NSText.selectAll(_:)), "a")] {
             edit.addItem(withTitle: title, action: action, keyEquivalent: key)
         }
         editItem.submenu = edit
