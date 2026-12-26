@@ -67,6 +67,8 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
     }
     func show(from start: Card? = nil) {
         if let start { card = start }
+        // Closed while the background was being installed: that ended with the app, so it starts again.
+        if card == .account, setup.install == .idle { setup.startInstall() }
         Setup.present(window, size: Onboarding.size, center: &centre)
         setup.watch(card == .permissions)
     }
