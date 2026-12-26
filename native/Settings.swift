@@ -390,7 +390,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if setup.maker.isEmpty { Text(tr("没读出你上次选的是哪家，点一下要用的那家。")) } else {
                         HStack(spacing: 6) { dot(setup.using == v.id); Text(standing(v)) }
-                        if v.id == "trial", let left = setup.remaining { Text(left) }
+                        if v.id == "trial", let left = setup.remaining { Text(left).fixedSize(horizontal: false, vertical: true) }
                         caption(v.about)
                         if let voice = spoken(v) { caption(voice) }
                     }
