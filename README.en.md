@@ -29,11 +29,11 @@
 
 - **Native on Mac and Windows.** The Mac build is a `.dmg` of about 12.4 MB, signed with an Apple Developer ID and notarized by Apple, universal for Apple Silicon and Intel. The Windows 10/11 (x64) installer is about 22 MB, with a portable build of about 14 MB. Double-click to install: no terminal and no administrator rights.
 - **Installs in mainland China without a proxy.** When it first sets up the background service or an extension, it tries the official registry and a public mirror in China (npmmirror) for a few seconds each, downloads from the faster one, switches over if one stalls, and checks every file against a locked manifest.
-- **Tuned for DeepSeek Flash.** Built around this one model: accurate clicks, fast runs, and it lets go the moment you step in. The interface is Chinese first; instructions in English are understood.
+- **Tuned for DeepSeek Flash.** It is the default: accurate clicks, fast runs, and it lets go the moment you step in. You can also [switch to your own GPT, Gemini or Kimi](#switch-to-gpt-gemini-or-kimi). The interface is Chinese first; instructions in English are understood.
 - **You can watch every step, change course or stop.** The title bar shows, live, what the model says this step is doing, with “step N · X s”. Say one more sentence and it carries on with the change; say 停 or click Stop and it stops.
 - **Optional one-click office documents.** Install or remove the “office documents in place” extension from onboarding or Settings in one click. Batch edits to named Word, Excel and PowerPoint files then happen right in the files, and it reads, merges and creates PDFs too; without it, Deepfall works through the apps as usual. Its Python environment is not part of the main installer.
 - **Bluebell the desktop pet, or a minimal capsule.** By default an original pet called Bluebell lives on your desktop: she changes pose with each step, sends flowers flying when you rub her head, plays peekaboo when you drop her at a screen edge, and after 3 quiet minutes tucks herself in to sleep, using no power. Prefer something quieter? Right-click and switch to the minimal capsule.
-- **Runs on your computer, and stays restrained.** The panel and the background talk over private pipes, with no listening ports. Your key lives in the Mac keychain or Windows Credential Manager. Apps on your block list are off limits. Model calls go through your own DeepSeek API key, so you pay only for what you use.
+- **Runs on your computer, and stays restrained.** The panel and the background talk over private pipes, with no listening ports. Your key lives in the Mac keychain or Windows Credential Manager. Apps on your block list are off limits. Model calls go through your own API key, so you pay only for what you use.
 
 <p align="center">
   <img src="assets/hero-demo.gif" width="512" alt="Deepfall 0.21 promo preview: after one sentence, the AI pointer filters, sorts and stars rows on a web page, switches to TextEdit and types, creates a card in Contacts, and steps through =SUM formulas cell by cell in WPS; it also shows Bluebell turning see-through so your mouse stays free, falling asleep after 3 idle minutes, the pet and capsule looks, and the Windows build">
@@ -103,7 +103,7 @@ Deepfall runs its own headless [DeepSeek Harness](https://github.com/deepseek-ai
 The panel uses the system's hardware idle timer to tell whether you are using the keyboard or mouse. That needs no Input Monitoring permission and never reads which keys you press. Using other apps does not interrupt it. When it sees a key press or click in the app it is operating, it stops before the next action and lets go of the keyboard and mouse. After 3 idle seconds it must reread the target window before going on. It never reuses old coordinates or replays input it has already sent.
 
 **5. Privacy and no local ports**
-The panel and the background process talk over a private pair of pipes. **No listening ports are opened.** Panel sessions live only in memory and are never written to session files. Voice is checked for speech on your Mac first. Only spoken segments go to DeepSeek for transcription, and local recordings are deleted once transcribed. Local install paths are removed from error messages before they reach the model.
+The panel and the background process talk over a private pair of pipes. **No listening ports are opened.** Panel sessions live only in memory and are never written to session files. Voice is checked for speech on your Mac first. Only spoken segments are sent for transcription (to DeepSeek by default), and local recordings are deleted once transcribed. Local install paths are removed from error messages before they reach the model.
 
 ## Install
 
@@ -120,7 +120,7 @@ No administrator rights on either system, and no DSH, Homebrew or Node.js needed
 
 1. Open the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest) and download the **`.dmg` installer** there (named `Deepfall-<version>.dmg`, about 12.4 MB, universal for Apple Silicon and Intel). It is signed with an Apple Developer ID and notarized by Apple, so Gatekeeper opens it without a warning.
 2. Open the `.dmg`, drag `Deepfall` into Applications and double-click it.
-3. On a first install, follow the six-step onboarding. It installs the dedicated background service over the network (on a new Mac without DSH or Node.js too, in 1–5 minutes depending on your network, picking the faster source by itself in mainland China without a proxy, and without touching your everyday DSH), connects DeepSeek, walks you through the permissions (with an optional one-click ask for the Desktop, Documents and Downloads folders), lets you pick the wake shortcut, offers the optional office documents extension and ends with a test run. Upgrading from an earlier version only needs the new app opened once; see [Upgrading from an earlier version](#upgrading-from-an-earlier-version) below.
+3. On a first install, follow the six-step onboarding. It installs the dedicated background service over the network (on a new Mac without DSH or Node.js too, in 1–5 minutes depending on your network, picking the faster source by itself in mainland China without a proxy, and without touching your everyday DSH), connects a model (DeepSeek by default), walks you through the permissions (with an optional one-click ask for the Desktop, Documents and Downloads folders), lets you pick the wake shortcut, offers the optional office documents extension and ends with a test run. Upgrading from an earlier version only needs the new app opened once; see [Upgrading from an earlier version](#upgrading-from-an-earlier-version) below.
 
 <p align="center">
   <img src="assets/v014-onboarding-welcome.png" width="32%" alt="Onboarding Welcome step: the whale icon, Deepfall and three key points">
@@ -144,19 +144,32 @@ Windows 10 and Windows 11 on 64-bit (x64) PCs. It installs for the current user,
 2. Double-click it. The installer is an open-source build without a commercial Windows code-signing certificate for now, so the first run may show “Windows protected your PC”: click **More info → Run anyway**.
 3. A Deepfall icon appears in the notification area and Bluebell on the desktop. Press <kbd>Alt</kbd> + <kbd>Space</kbd> or click Bluebell to talk or type. The tray icon and a right click on Bluebell open the same menu: show or hide the panel, what am I up to (看看我在忙啥), continue, stop the task, switch to the capsule, settings, restart the background, quit.
 
-The first time it opens, it fetches about 173 MB over the network: the Node.js runtime and DeepSeek's official background engine, at the versions this release was tested with, usually in a few minutes. No proxy is needed in mainland China: it tries the official registry and a public mirror in China (npmmirror) for a few seconds each, downloads from the faster one, switches over if it stalls, and checks every file against the locked list. The DeepSeek account page in settings shows the progress and can cancel it; after a dropped connection, press **重试** (Retry) to carry on where it stopped. Saving your key meanwhile does not interrupt it. Both live in `%LOCALAPPDATA%\Deepfall\Runtime`. Upgrading Deepfall downloads nothing again while the engine stays the same; when the engine moves on, the new one is installed first and the old set is then removed by itself. Uninstalling Deepfall leaves that folder; delete it by hand (about 600 MB) if you no longer need it. The portable `DeepfallApp-win-Portable.zip` shares the same runtime and never adds itself to startup.
+The first time it opens, it fetches about 173 MB over the network: the Node.js runtime and DeepSeek's official background engine, at the versions this release was tested with, usually in a few minutes. No proxy is needed in mainland China: it tries the official registry and a public mirror in China (npmmirror) for a few seconds each, downloads from the faster one, switches over if it stalls, and checks every file against the locked list. The 模型 (Model) page in settings shows the progress and can cancel it; after a dropped connection, press **重试** (Retry) to carry on where it stopped. Saving your key meanwhile does not interrupt it. Both live in `%LOCALAPPDATA%\Deepfall\Runtime`. Upgrading Deepfall downloads nothing again while the engine stays the same; when the engine moves on, the new one is installed first and the old set is then removed by itself. Uninstalling Deepfall leaves that folder; delete it by hand (about 600 MB) if you no longer need it. The portable `DeepfallApp-win-Portable.zip` shares the same runtime and never adds itself to startup.
 
-How it differs from the Mac: there is no office document conversion engine (the office documents extension still installs in one click, and you can always work in WPS or Office through their windows), the command line is PowerShell, and the DeepSeek key is kept in Windows Credential Manager.
+How it differs from the Mac: there is no office document conversion engine (the office documents extension still installs in one click, and you can always work in WPS or Office through their windows), the command line is PowerShell, and keys are kept in Windows Credential Manager.
 
 ### Connect DeepSeek
 
-If your everyday DSH already has an official sign-in or key, reuse it with one click in the onboarding's Connect step or in the settings window's DeepSeek Account pane. Otherwise get an API key from the [DeepSeek Platform](https://platform.deepseek.com/api_keys) and paste it in. It is stored in your Mac's keychain only after it passes a check. The command-line installer also takes `--setup-key`:
+If your everyday DSH already has an official sign-in or key, reuse it with one click in the onboarding's Connect step or in the settings window's 模型 (Model) pane. Otherwise get an API key from the [DeepSeek Platform](https://platform.deepseek.com/api_keys) and paste it in. It is stored in your Mac's keychain only after it passes a check. The command-line installer also takes `--setup-key`:
 
 ```sh
 curl -fsSL https://github.com/kingcharleslzy-ai/deepfall/releases/latest/download/install.sh | sh -s -- --setup-key
 ```
 
-Deepfall is free and open source. DeepSeek API usage may incur charges. Never paste a key into the panel's input box.
+Deepfall is free and open source. Model usage may incur charges. Never paste a key into the panel's input box.
+
+### Switch to GPT, Gemini or Kimi
+
+DeepSeek Flash is the default; if you are happy with it, there is nothing to do. To switch, choose a company under Settings › 模型 (Model), paste its key and click **验证并保存** (Check and save). A new key takes effect once the background restarts: on the Mac click **立即重启生效** (Restart now), on Windows it restarts by itself. You can keep a key for each and switch with one click from then on, without another restart. Switching starts a new conversation.
+
+| Model | Where the key comes from | Who recognises speech |
+| --- | --- | --- |
+| DeepSeek (default) | [DeepSeek Platform](https://platform.deepseek.com/api_keys), or your everyday DSH sign-in | DeepSeek |
+| GPT | [OpenAI Platform](https://platform.openai.com/api-keys). A ChatGPT subscription does not include a key; create one separately | GPT |
+| Gemini | [Google AI Studio](https://aistudio.google.com/apikey) | Gemini |
+| Kimi | The Kimi membership page. Keys from [mainland China](https://www.kimi.com/code/console) and [international](https://www.kimi.ai/code/console) accounts are not interchangeable | DeepSeek; without DeepSeek connected, you type |
+
+Screenshots and instructions go only to the company you picked, and an error never moves you to another one. Keys are kept only in the Mac keychain or Windows Credential Manager, and usage is billed to your own account. Web search is only there with DeepSeek; the other three open web pages directly.
 
 ### Permissions
 
@@ -208,7 +221,7 @@ For apps you want left alone, such as banking or chat, add them in the settings 
 ### About voice
 
 - The mic is on only while the panel is open and shows 正在听 (Listening). Hiding the panel, clicking the microphone icon or locking the screen turns it off at once.
-- Speech is detected on your Mac first. Only spoken segments go to DeepSeek for transcription, and the text is then handled exactly like typed input. One segment can last about two minutes.
+- Speech is detected on your Mac first. Only spoken segments go to DeepSeek (or to GPT or Gemini when you picked one of them) for transcription, and the text is then handled exactly like typed input. One segment can last about two minutes.
 - Speaking during a task counts as a change of instruction. For a long task in a noisy room, hide the panel. The task keeps running.
 
 ### Background service and command line
@@ -229,7 +242,7 @@ macOS (`launchd`) keeps Deepfall's background process, started through the signe
 ## Permissions and privacy
 
 - **One consent.** Once macOS grants Accessibility and Screen Recording, Deepfall may read and control any app without asking app by app. Put apps you want left alone on the block list.
-- **What goes to DeepSeek.** Your instructions, text from app controls and screenshots of target windows. With voice, also the recordings of spoken segments. Keep passwords and verification codes out of the panel.
+- **What goes to the model.** Your instructions, text from app controls and screenshots of target windows go only to the company you picked, DeepSeek by default. With voice, the recordings of spoken segments also go to the company that recognises them. Keep passwords and verification codes out of the panel.
 - **What it will not do for you.** Passwords, verification codes, sign-ins and system permission prompts are yours alone. Deleting, paying, sending or installing happens only when your own words say so. It never force quits a desktop app you are using.
 - **Desktop, Downloads and Documents.** The first time it needs a file in one of these folders, macOS asks once on behalf of **Deepfall** and shows why. You can also click the optional Desktop, Documents and Downloads button on the onboarding permissions page to be asked for all three at once. After a refusal, the System Permissions pane leads you to System Settings to turn it back on. It only reads the file you named or the folder you asked it to tidy, and never looks through other folders to test access.
 - **Calendar and Reminders.** The first time it creates a reminder or an event, macOS asks once for Reminders and once for Calendar, on behalf of the **Deepfall** panel. After a refusal it does not ask again; you can change it in System Settings at any time.
@@ -242,7 +255,7 @@ macOS (`launchd`) keeps Deepfall's background process, started through the signe
 ## FAQ
 
 **Does it cost anything?**
-Deepfall is free and open source. Model calls run on your own DeepSeek account or API key and may incur charges.
+Deepfall is free and open source. Model calls run on your own account or API key and may incur charges.
 
 **Do I need DSH, Node.js or another plugin first?**
 No. Open the `.dmg` on a Mac or the installer on Windows, and the onboarding installs everything it needs, even on a brand-new computer.
@@ -280,7 +293,7 @@ End the conversation, quit DSH Web and run `dsh plugin --profile web remove dsh-
 
 ## Credits and licenses
 
-Deepfall is community-maintained and independent of DeepSeek and OpenAI. It is inspired by OpenAI Skydive. Thanks to these projects. Their license notices are kept in `third-party/` and apply only to their respective upstream materials:
+Deepfall is community-maintained and independent of DeepSeek, OpenAI, Google and Kimi. It is inspired by OpenAI Skydive. Thanks to these projects. Their license notices are kept in `third-party/` and apply only to their respective upstream materials:
 
 | Project | What Deepfall borrows | License |
 | --- | --- | --- |

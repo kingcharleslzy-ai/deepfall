@@ -8,12 +8,17 @@ What changed for people using Deepfall, newest first. The date under each headin
 
 - **Pick your model: DeepSeek, GPT, Gemini or Kimi.** Choose one under Settings › Model and add your own key. You can keep a key for each and switch without restarting. If you change nothing after the upgrade, it is still DeepSeek.
 - **Where the keys come from.** GPT takes a key from the OpenAI platform; a ChatGPT subscription does not include one, so create it separately. Gemini takes a key from Google AI Studio. Kimi takes the key that comes with a Kimi membership, with mainland China and international accounts chosen separately. Usage is billed to your own account.
-- **Screenshots and instructions go only to the one you picked.** An error never moves you to another company. Keys are kept only in the Keychain (Mac) or Credential Manager (Windows).
-- **Thinking levels follow the model.** GPT and Gemini have low, medium and high; Kimi has low and high; none of the three can be switched off. A level you picked before is kept, and a model without it uses the nearest one it has.
+- **Screenshots and instructions go only to the one you picked.** An error never moves you to another company. Speech still being recognised when you switch is dropped, never handed to the new one. Keys are kept only in the Keychain (Mac) or Credential Manager (Windows).
+- **Thinking levels follow the model.** GPT and Gemini have low, medium and high; Kimi has low and high; none of the three can be switched off. A level you picked before is kept, and a model without it uses the nearest one it has. Windows can now set the level too, under Settings › Model; with DeepSeek it stays off by default.
 - **Speech is recognised by the company you picked:** GPT's recogniser with GPT, Gemini's with Gemini. Kimi has none and borrows DeepSeek's; without DeepSeek connected, you type.
 - **Web search is only there with DeepSeek.** The other three do without that tool: they open web pages directly or search in your browser.
-- **When something is refused, Deepfall says by whom and why.** A wrong key, a used-up balance or allowance and an unsupported region are each named, with where to go. When a company asks for fewer requests, Deepfall waits as long as it says, up to a minute, and carries on instead of failing.
+- **When something is refused, Deepfall says by whom and why.** A wrong key, a used-up balance or allowance and an unsupported region are each named, with where to go. When a company asks for fewer requests, Deepfall waits as long as it says, up to a minute, and carries on instead of failing; for a longer wait it tells you how long. When a step carries too much and is sent back, it says that too.
 - **Changing the model or the thinking level, or starting a new conversation, no longer says “已暂停” (paused) when nothing is running.** With a task running it still does.
+- **A line sent while you switch the model or the thinking level follows the new choice.** Before, it could still run on the old one. A line that was not started goes back to the input box instead of getting lost, and if the task at hand has not settled, nothing is switched and Deepfall tells you.
+- **When an input box does not take a paste, the model is told to type instead (Mac).** Before, it had to find that out by itself, a step or two later.
+- **DeepSeek requests and recordings only go to the official address.** A `DEEPSEEK_BASE_URL` set for other software no longer affects Deepfall.
+- **Links and buttons in Settings keep the right colours after switching between light and dark (Windows).** Before, only a restart brought them back.
+- **An empty input box no longer holds back an update (Mac).** Coming from 0.22.0 you may still meet it once: if Deepfall keeps saying “手上这件做完我就自动升级” (I will upgrade once this is done) after you click **安装更新** (Install Update), press <kbd>Esc</kbd> to close the input box and the update goes on. From this version it no longer happens.
 - **This upgrade updates one small background component.** On the Mac that is usually a few MB; on Windows the whole runtime is downloaded again, so the first start takes longer.
 
 ## What's new in 0.22.0
