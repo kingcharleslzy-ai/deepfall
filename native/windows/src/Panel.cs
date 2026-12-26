@@ -75,6 +75,8 @@ namespace Deepfall
         public bool Deaf => Vendor == "kimi" && Hears == null;
         public void Use(string id)
         {
+            CancelVoice();   // what was said to one maker never goes to another
+            Render();
             wanted = hostUp ? null : id;
             if (!hostUp) return;
             host.Send(new { action = "model", text = id });
@@ -151,7 +153,7 @@ namespace Deepfall
             finished.Tick += (_, __) => { finished.Stop(); if (notice == "已完成") { notice = null; Render(); } };
             tick.Tick += (_, __) => Render();
             host.Message += OnMessage;
-            host.Failed += text => { hostUp = false; phase = "off"; Say(text + " 可在托盘菜单里点「重启后台」。", true); Prep = text; settings?.Prep(); };
+            host.Failed += text => { CancelVoice(); speech = hostUp = false; phase = "off"; Say(text + " 可在托盘菜单里点「重启后台」。", true); Prep = text; settings?.Prep(); };
             host.Progress += text => { Say(text); Prep = text; settings?.Prep(); };
             hotkey.Pressed += OnHotkey;
             // Locking the screen pauses a running task, as on the Mac.
@@ -365,7 +367,7 @@ namespace Deepfall
                     if (beating) detail = beat!;
                     if (beating || !Equals(was, spot)) Render();
                     break;
-                case "restart": host.Restart(); break;
+                case "restart": RestartHost(); break;
             }
         }
 
@@ -536,7 +538,7 @@ namespace Deepfall
         public void SetAutostart(bool on) { Autostart.Set(on); prefs.StartAtSignIn = on; prefs.Save(); }
         public void RestartHost() => RestartHost(null);
         // With the maker to run on once it is back, when a key was just saved for it.
-        public void RestartHost(string? use) { wanted = use ?? wanted; State = new JObject(); hostUp = false; phase = "off"; Say("正在重启后台…"); host.Restart(); }
+        public void RestartHost(string? use) { wanted = use ?? wanted; CancelVoice(); State = new JObject(); speech = hostUp = false; phase = "off"; Say("正在重启后台…"); host.Restart(); }
         public void CancelPrepare() => host.Cancel();
         public void Quit()
         {
