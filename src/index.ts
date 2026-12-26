@@ -550,7 +550,10 @@ export function apply(ctx: Context) {
   const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor
   const listener = async () => {
     const by = (await inUse())?.voice.by, vendor = vendors.find(v => v.id === by)
-    return vendor && ctx.get('speechToText') && await connected(ctx, vendor).catch(() => undefined) ? vendor : undefined
+    if (!vendor || !ctx.get('speechToText') || !await connected(ctx, vendor).catch(() => undefined)) return
+    // DSH's own recognizer sends to where the model rows point, so their addresses are checked as for a session.
+    try { for (const { provider, plugin } of vendor.routes) if (plugin) checkRoutes(ctx, { provider, model: vendor.model }) } catch { return }
+    return vendor
   }
   const pushState = async () => {
     const { thinking } = await settings.get(), now = await inUse()

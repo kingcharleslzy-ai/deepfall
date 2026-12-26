@@ -28,8 +28,10 @@
 - id: hmr
   disabled: true
 # Bound an idle model connection only; local actions and approvals are not timed.
+# The address is the official one whatever DEEPSEEK_BASE_URL is inherited: speech and web search follow these two rows as well.
 - id: llm-deepseek
   config:
+    baseURL: https://api.deepseek.com/anthropic
     streamIdleTimeoutMs: 12000
     modelsTimeoutMs: 1500
     retryPolicy:
@@ -37,6 +39,7 @@
       maxRetries: 1
 - id: llm-deepseek-account
   config:
+    baseURL: https://api.deepseek.com/anthropic
     streamIdleTimeoutMs: 12000
     modelsTimeoutMs: 1500
     retryPolicy:

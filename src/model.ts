@@ -1,7 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
-import type {} from '@deepseek-ai/dsh-launch-environment'
 import type { LlmFailure } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-llm-pi-ai'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
@@ -125,9 +124,9 @@ export function checkRoutes(ctx: Context, selection: Readonly<ModelSelection>) {
     const name = row.options.name
     const config = row.fiber?.effectiveConfig ?? row.options.config
     if (name === route.plugin) {
-      const url = field(config, 'baseURL') || ctx.get('launchEnvironment')?.get('DEEPSEEK_BASE_URL')?.value ||
-        process.env.DEEPSEEK_BASE_URL || route.url
-      if (origin(url) !== origin(route.url)) throw Error('请选择 DeepSeek 官方服务地址。')
+      // cordis.patch.yml names it; without one DSH would follow an inherited DEEPSEEK_BASE_URL.
+      const url = field(config, 'baseURL')
+      if (!url || origin(url) !== origin(route.url)) throw Error('请选择 DeepSeek 官方服务地址。')
       found = true
     }
     // The panel mounts its own summarizer, which follows the session's model.
