@@ -31,7 +31,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         w.title = tr("Deepfall 设置")
         w.isReleasedWhenClosed = false
         w.delegate = self
-        w.contentViewController = NSHostingController(rootView: SettingsView(model: self, setup: setup))
+        w.contentViewController = NSHostingController(rootView: SettingsView(model: self, setup: setup).environment(\.window, w))
         return w
     }()
     static let size = NSSize(width: 720, height: 500)
@@ -669,16 +669,18 @@ struct SettingsView: View {
 
 // Rows the settings pane and the onboarding card share: the key being typed, Kimi's side, the check's outcome and the company's pages.
 // What is typed lives and dies with this field, given its company's id: gone with another company, side or page, and
-// when a window closes, which keeps its views.
+// when its own window closes, which keeps its views. Any other window closing, a menu's included, leaves it alone.
+extension EnvironmentValues { @Entry var window: NSWindow? }
 struct KeyField: View {
     let setup: Setup, vendor: Setup.Vendor, prompt: String
+    @Environment(\.window) private var window
     var button = tr("验证并保存"), done: () -> Void = {}
     @State private var text = ""
     var body: some View {
         // An invite code is short and typed by hand, so it can be read back.
         Group { if vendor.id == "trial" { TextField("", text: $text, prompt: Text(prompt)) } else { SecureField("", text: $text, prompt: Text(prompt)) } }.labelsHidden()
             .textFieldStyle(.roundedBorder).onSubmit { setup.verify(text, vendor, then: done) }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in text = "" }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)) { _ in text = "" }
         Button(button) { setup.verify(text, vendor, then: done) }.disabled(text.isEmpty || setup.key(vendor) == .checking)
     }
 }

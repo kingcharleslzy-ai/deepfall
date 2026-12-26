@@ -55,7 +55,7 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
         w.isMovableByWindowBackground = true
         w.isReleasedWhenClosed = false
         w.delegate = self
-        w.contentViewController = NSHostingController(rootView: OnboardingView(flow: self, setup: setup))
+        w.contentViewController = NSHostingController(rootView: OnboardingView(flow: self, setup: setup).environment(\.window, w))
         return w
     }()
     static let size = NSSize(width: 640, height: 592)
