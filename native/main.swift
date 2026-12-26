@@ -1579,7 +1579,12 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         case "quit": NSApp.terminate(nil); return
         // Only for the line just sent and only once it settled; the reply above it is its line.
         case "mark": if data["n"] as? Int == asks, phase == "ready" { guide.show(data, text: reply) }
-        case "unsent": submitted = false; note((input.history.last ?? "快捷动作") + " · 未发送"); return
+        // Back in the box, unless something else is being typed there.
+        case "unsent":
+            submitted = false
+            if input.string.isEmpty { input.string = text }
+            note((input.history.last ?? "快捷动作") + " · 未发送")
+            return
         case "memo": memo = data["items"] as? [String] ?? []; settings.changed(); return
         case "memoSaved", "memoError":
             guard let saving = memoSaving, data["id"] as? String == saving.id else { return }
