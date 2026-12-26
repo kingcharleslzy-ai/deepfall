@@ -21,6 +21,7 @@ What changed for people using Deepfall, newest first. The date under each headin
 - **Changing the model or the thinking level, or starting a new conversation, no longer says “已暂停” (paused) when nothing is running.** With a task running it still does.
 - **A request sent while you switch the model or the thinking level uses the new choice.** Before, it could still run on the old one. A request that was not started goes back to the input box instead of getting lost, and if the task at hand has not settled, nothing is switched and Deepfall tells you.
 - **When an input box does not take a paste, the model is told to type instead (Mac).** Before, it had to find that out by itself, a step or two later.
+- **Deepfall can open an app that is running with no window open (Mac).** Finder with only the desktop showing is the usual case. It used to wait a few seconds and then fail.
 - **DeepSeek requests and recordings only go to the official address.** A `DEEPSEEK_BASE_URL` set for other software no longer affects Deepfall.
 - **Links and buttons in Settings keep the right colors after switching between light and dark (Windows).** Before, only a restart brought them back.
 - **An empty input box no longer holds back an update (Mac).** Coming from 0.22.0, you may still run into this once: if Deepfall keeps saying “手上这件做完我就自动升级” (I will upgrade once this is done) after you click **安装更新** (Install Update), press <kbd>Esc</kbd> to close the input box and the update goes on. From this version it no longer happens.
