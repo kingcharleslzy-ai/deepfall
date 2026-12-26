@@ -25,9 +25,11 @@ This file is the engineering contract for contributors and coding agents. Read i
 | `src/voice.ts` | 按住说话：只处理小窗自己录的临时音频，交给 DSH 语音转写；GPT、Gemini 的识别接口在这里接上 |
 | `src/dfoffice.py` | Word 文档原地编辑的辅助函数，补 `python-docx` 的两处缺口（只供导入） |
 | `src/model.ts` | 模型表：默认 DeepSeek Flash，可换 GPT、Gemini、Kimi。各家的官方地址、密钥名、思考档位、图片上限和报错说法都只写在这里 |
+| `src/lang.ts` | 后台说给用户看的话：中文写在代码原处，英文对照表在这里 |
 | `src/instant.ts` | 整句匹配的本地快捷指令，匹配不上就交给规划器 |
 | `src/exp-log.ts` | 基准测试统计记录，默认关闭 |
 | `native/main.swift`、`native/Info.plist` | 原生小窗。编译成 `arm64` + `x86_64` 双架构，签名后打包到 `lib/panel-bundle`（不带 `.app` 后缀，避免聚焦里出现第二个 Deepfall；安装时拷成 `Deepfall.app`） |
+| `native/Lang.swift` | 小窗的界面语言：跟随系统、中文、English 三选一；英文在 `native/en.lproj/Localizable.strings`，系统授权说明的中文在 `native/zh-Hans.lproj` |
 | `cua.patch.yml`、`cordis.patch.yml` | 对 DSH 配置的声明式补丁，随包分发 |
 | `bin/deepfall` | 命令行入口（`run`、`install`、`start`、`stop`、`status`、`uninstall`） |
 | `packaging/install.sh` | 一键安装与升级脚本，按 `SHA256SUMS` 校验发布包 |
