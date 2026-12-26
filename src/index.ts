@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkRoutes, flashProvider, installThinking, isThinking, prepareFlash } from './model.ts'
+import { checkRoutes, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, unconnected, using, vendorOf, vendors, type Vendor } from './model.ts'
 import { installPanel, ownBuild } from './panel.ts'
 import { openPanelSession } from './session.ts'
 import { installControl, unsent } from './control.ts'
@@ -127,7 +127,10 @@ export function apply(ctx: Context) {
   // The open session's mode (只教我 or doing it), and the panel's count of the submit a frame answers.
   let teach = false, asked: number | undefined
   const memo = installMemo(ctx, items => panel.send({ type:'memo', items }))
-  const thinking = installThinking(ctx)
+  const settings = installSettings(ctx)
+  guardAddress(ctx)
+  // The open session's vendor: settled before the session is built, since its tools and rules follow it.
+  let vendor: Vendor | undefined
   const blocklist = installBlocklist(ctx, () => panel.apps(), apps => panel.send({ type:'blocklist', apps }))
   const controller = installControl(ctx, () => panel.names(), () => panel.apps(), () => panel.context(), (path, signal, ms) => panel.scan(path, signal, ms), blocklist, (agent, view, reply, kind, mark) => {
     if (session?.agent !== agent) return
@@ -239,9 +242,10 @@ export function apply(ctx: Context) {
 
   ctx.on('agent/pre-step', async ({ agent, modelSelection }, next) => {
     if (!enabled(agent)) return next()
-    try { checkRoutes(ctx, modelSelection) }
+    // Never another vendor than the session's, even one of the table: the screenshots are only for the one the user picked.
+    try { checkRoutes(ctx, modelSelection); if (vendorOf(modelSelection) !== vendor) throw Error() }
     catch {
-      const text = '模型设置被改了，我先停下。改回 Flash 和标题、摘要设置再叫我。'
+      const text = '模型设置被改了，我先停下。改回设置里选的模型和标题、摘要设置再叫我。'
       notices.set(agent, text)
       if (session?.agent === agent) panel.send({ type:'error', text })
       void controller.command(agent, 'pause').catch(() => notices.set(agent, '还没确认停稳，你看下当前窗口。'))
@@ -260,8 +264,10 @@ export function apply(ctx: Context) {
       if (!cua || !ctx.get('cuaPrograms')) throw Error('还没打开「自动电脑操作」，在 DSH 内置插件里开一下我才能动手。')
       starting.add(agent)
       try {
-        // Teaching takes the local opening read, which needs thinking off.
-        const [choice, permissions] = await Promise.all([(request.text === 'teach' ? Promise.resolve('off' as const) : thinking.get()).then(level => prepareFlash(ctx, agent, signal, level)), cua.systemStatus()])
+        if (!vendor) throw Error(unconnected)
+        // Teaching thinks as little as the model can: off, or its lowest level.
+        const picked = request.text === 'teach' ? 'off' : (await settings.get()).thinking
+        const [choice, permissions] = await Promise.all([prepare(ctx, agent, signal, vendor, picked), cua.systemStatus()])
         signal.throwIfAborted()
         if (!starting.has(agent) || agent.status !== 'idle' || ctx.agents.turnBoundaryOf(agent.session).lastTurn !== 0)
           throw Error('会话刚刚变了，换个空白会话重新开一下。')
@@ -277,7 +283,7 @@ export function apply(ctx: Context) {
       starting.delete(agent)
       if (action === 'resume' || action === 'redirect' || action === 'submit') {
         const current = agent.model.current()
-        if (!current) throw Error('请先选择 Flash。')
+        if (!current) throw Error('请先选好模型。')
         checkRoutes(ctx, current)
       }
       await controller.command(agent, action, text, request.at, request.only)
@@ -300,6 +306,7 @@ export function apply(ctx: Context) {
     memoDirty = false
     listAt = blocklist.list()
     teach = mode
+    vendor = (await using(ctx, (await settings.get()).vendor))?.vendor
     const handle = await openPanelSession(ctx, win ? [] : [scheduleTool(panel.schedule), wallpaperTool(panel.wallpaper)], mode)
     session = handle
     try {
@@ -422,7 +429,14 @@ export function apply(ctx: Context) {
     // A new thinking level applies from a fresh session, never mid-conversation.
     if (action === 'thinking') {
       if (!isThinking(text)) return
-      await thinking.set(text)
+      await settings.set({ thinking: text })
+      await end().catch(() => undefined)
+      return pushState()
+    }
+    // Another vendor, the same way; one without a key yet is kept and takes over once it has one.
+    if (action === 'model') {
+      if (!vendors.some(v => v.id === text)) return
+      await settings.set({ vendor: text })
       await end().catch(() => undefined)
       return pushState()
     }
@@ -454,13 +468,13 @@ export function apply(ctx: Context) {
       const state = await setup(text === 'accessibility' || text === 'screenRecording' ? text : 'next', new AbortController().signal)
       if (state.enabled && session) updatePermissions(session.agent, state)
       const lacking = !state.enabled ? '电脑操作组件' : !state.accessibility ? '辅助功能' : !state.screenRecording ? '屏幕录制' : ''
-      const configured = await flashProvider(ctx)
+      const configured = await using(ctx)
       // The onboarding card is open and checks each second by itself: a plain word in its terms, no orange error.
       const guided = watching !== undefined
       const access = !state.enabled ? '电脑操作组件还没准备好，稍等一下再试。' : lacking
         ? guided ? '照引导页上说的在系统设置里打开，打开后引导页会自动变绿。' : '还差「' + lacking + '」：去系统设置的隐私与安全性里给 DSH Computer Use 打开，再点一次检查。'
         : '辅助功能和屏幕录制都开好了，想用语音再给麦克风开个权限。'
-      const account = configured ? '' : '\n还没登录：登一下 DSH 官方账号，或在终端用安装器的 --setup-key 填密钥。'
+      const account = configured ? '' : '\n' + unconnected
       panel.send({ type:(lacking || !configured) && !guided ? 'error' : 'reply', text:access + account })
       return
     }
@@ -491,7 +505,8 @@ export function apply(ctx: Context) {
       asked = n
     }
     if (action === 'submit' || stop) panel.send({type:'reply',text:''})
-    if (!opening && !session) panel.send({type:'status',phase:'active',detail:'连接 DeepSeek Flash…',next:true})
+    // The panel knows this line by its first word and its last mark; no other status may look like it.
+    if (!opening && !session) panel.send({type:'status',phase:'active',detail:`连接 ${(await using(ctx, (await settings.get()).vendor))?.vendor.name ?? '模型'}…`,next:true})
     const agent = await activeAgent(mode === 'teach')
     if (revision !== epoch) return
     if (agent !== session?.agent) return stop && !session ? stopped() : undefined
@@ -508,10 +523,13 @@ export function apply(ctx: Context) {
   const stale = () => !opening && !!session && (memoDirty || blocklist.list() !== listAt || !!lastDoneAt && Date.now() - lastDoneAt > 10 * 60_000)
     && controller.status(session.agent).phase === 'ready'
   const pushState = async () => {
-    const provider = await flashProvider(ctx).catch(() => undefined)
+    const { thinking, vendor: picked } = await settings.get()
+    const ready = await Promise.all(vendors.map(v => connected(ctx, v).catch(() => undefined)))
+    const now = await using(ctx, picked).catch(() => undefined)
     // The version this host really loaded, so the panel can tell a stale plugin from its own build, and the
     // package's own skins folder: the built-in pet ships once, here, never inside the app.
-    panel.send({ type:'state', provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:await thinking.get(), pluginVersion, pluginBuild:ownBuild, skinsDir })
+    panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now.vendor, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
+      vendor:now?.vendor.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.vendor.levels[l]), voice:null })
   }
   const pushPermissions = async () => {
     const state = await ctx.get('cuaAccess')?.systemStatus().catch(() => undefined)
@@ -526,6 +544,8 @@ export function apply(ctx: Context) {
   // DSH's speech rows are optional: the panel reports an unavailable recognizer when missing.
   const speech = () => panel.send({ type:'speech', on:!!ctx.get('speechToText') })
   ctx.inject(['speechToText'], speech)
+  // A panel that asked before DSH's credentials were up gets the real answer.
+  ctx.inject(['credentials'], () => void pushState())
   ctx.inject(['cuaAnimationPreference'], scope => {
     animations()
     scope.effect(() => scope.cuaAnimationPreference.onChange(animations))

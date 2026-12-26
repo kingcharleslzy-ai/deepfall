@@ -3,6 +3,7 @@ import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-launch-environment'
 import type {} from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm-pi-ai'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -11,11 +12,58 @@ import * as z from 'zod/mini'
 import type { ZodType } from 'zod'
 import { win } from './win.ts'
 
-const model = 'deepseek-flash'
-const native = new Map([
-  ['deepseek-official', '@deepseek-ai/dsh-llm-deepseek-api-key'],
-  ['deepseek-account', '@deepseek-ai/dsh-llm-deepseek-account'],
-])
+export const thinkingLevels = ['off', 'low', 'medium', 'high'] as const
+export type Thinking = typeof thinkingLevels[number]
+export const isThinking = (v: unknown): v is Thinking => thinkingLevels.includes(v as Thinking)
+
+// One way to reach a vendor. DeepSeek's two are DSH's own rows (plugin); the others are registered on DSH's pi-ai
+// adapter when first used (profile). url is the vendor's official address, the only one a request may go to.
+type Route = { provider: string, url: string, key?: string, plugin?: string }
+export type Vendor = {
+  id: string, name: string, short: string, brand: string, company: string, model: string, routes: Route[]
+  // The settings' levels this model has, each with DSH's own name for it.
+  levels: Partial<Record<Thinking, string>>
+  // Screenshots: once `hold` are unread, the oldest go until `keep` are left (offload in control.ts). A request never carries
+  // more than `max` images or `bytes` of base64, which DSH shares out per image, so a 4K screen is scaled to fit.
+  images: { hold: number, keep: number, max?: number, bytes?: number }
+  // DSH's web_search only takes a DeepSeek credential.
+  search: boolean
+}
+
+// Every difference between the vendors, here only. In the order a vendor is taken when none was picked, or the picked one
+// has no key. The keys but DeepSeek's carry Deepfall's own names: DSH reads its credentials file before the environment, and
+// another program's OPENAI_API_KEY must never send screenshots to a vendor nobody picked here.
+export const vendors: readonly Vendor[] = [
+  { id: 'deepseek', name: 'DeepSeek Flash', short: 'Flash', brand: 'DeepSeek', company: 'DeepSeek', model: 'deepseek-flash', search: true,
+    levels: { off: 'off', low: 'low', medium: 'high', high: 'max' }, images: { hold: 64, keep: 4 },
+    routes: [{ provider: 'deepseek-official', url: 'https://api.deepseek.com/anthropic', key: 'DEEPSEEK_API_KEY', plugin: '@deepseek-ai/dsh-llm-deepseek-api-key' },
+      { provider: 'deepseek-account', url: 'https://api.deepseek.com/anthropic', plugin: '@deepseek-ai/dsh-llm-deepseek-account' }] },
+  // 1,500 images and 512 MB a request. Each one is sent again every step, so far fewer are held.
+  { id: 'openai', name: 'GPT 6.2 Sol', short: 'GPT', brand: 'GPT', company: 'OpenAI', model: 'gpt-6.2-sol', search: false,
+    levels: { low: 'low', medium: 'medium', high: 'high' }, images: { hold: 32, keep: 4, max: 40, bytes: 24 << 20 },
+    routes: [{ provider: 'openai', url: 'https://api.openai.com/v1', key: 'DEEPFALL_OPENAI_API_KEY' }] },
+  // 3,600 images and, for data sent inline, 100 MB a request.
+  { id: 'gemini', name: 'Gemini Helium', short: 'Gemini', brand: 'Gemini', company: 'Google', model: 'gemini-helium', search: false,
+    levels: { low: 'low', medium: 'medium', high: 'high' }, images: { hold: 32, keep: 4, max: 40, bytes: 24 << 20 },
+    routes: [{ provider: 'google', url: 'https://generativelanguage.googleapis.com/v1beta', key: 'DEEPFALL_GEMINI_API_KEY' }] },
+  // The membership line takes 2 MB a request with everything in it: a third stays free for the text and the tools.
+  // Two addresses with a key each, never interchangeable: the one that has a key is used.
+  { id: 'kimi', name: 'Kimi K3.2 Flash', short: 'Kimi', brand: 'Kimi', company: 'Kimi', model: 'k3.2-flash', search: false,
+    levels: { low: 'low', high: 'high' }, images: { hold: 6, keep: 2, max: 6, bytes: 1_400_000 },
+    routes: [{ provider: 'kimi-coding', url: 'https://api.kimi.com/coding/v1', key: 'DEEPFALL_KIMI_API_KEY' },
+      { provider: 'kimi-coding', url: 'https://api.kimi.ai/coding/v1', key: 'DEEPFALL_KIMI_INTL_API_KEY' }] },
+]
+// An idle connection ends after a minute (DeepSeek's 12 s are in cordis.patch.yml), and a rate limit's own wait is kept up to a minute.
+const patience = { streamIdleTimeoutMs: 60_000, retryPolicy: { mode: 'normal' as const, backoff: { maxDelayMs: 60_000 } } }
+
+// The table's gate: a provider and model that are not one of its rows never get a request, a tool or a step.
+export const vendorOf = (m?: { provider: string, model: string }) =>
+  m && vendors.find(v => v.model === m.model && v.routes.some(r => r.provider === m.provider))
+// The level a model really runs at: the picked one, or the nearest it has, the lower of two.
+export function level(vendor: Vendor, picked: Thinking) {
+  const far = (l: Thinking) => Math.abs(thinkingLevels.indexOf(l) - thinkingLevels.indexOf(picked))
+  return thinkingLevels.filter(l => vendor.levels[l]).reduce((a, b) => far(b) < far(a) ? b : a)
+}
 
 // Only inspect routing fields. DSH owns credentials and makes all model calls.
 function field(config: unknown, name: string) {
@@ -24,20 +72,25 @@ function field(config: unknown, name: string) {
   return typeof value?.get === 'function' ? value.get() : value
 }
 
+// Routes registered on the pi-ai adapter, each with the address it was given.
+const registered = new Map<string, string>()
+const origin = (url: string) => new URL(url).origin
+
 export function checkRoutes(ctx: Context, selection: Readonly<ModelSelection>) {
-  const { provider } = selection
-  if (!native.has(provider) || selection.model !== model) throw Error('本次任务仅支持官方 DeepSeek Flash。')
+  const { provider, model } = selection
+  const route = vendorOf(selection)?.routes.find(r => r.provider === provider)
+  if (!route) throw Error('本次任务只用设置里选的官方模型。')
   const entries = ctx.get('loader')?.entries()
   if (!entries) throw Error('无法核实 DSH 模型配置。')
-  let found = false
+  let found = registered.has(provider)
   for (const row of entries) {
     if (row.disabled) continue
     const name = row.options.name
     const config = row.fiber?.effectiveConfig ?? row.options.config
-    if (name === native.get(provider)) {
+    if (name === route.plugin) {
       const url = field(config, 'baseURL') || ctx.get('launchEnvironment')?.get('DEEPSEEK_BASE_URL')?.value ||
-        process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/anthropic'
-      if (new URL(url).origin !== 'https://api.deepseek.com') throw Error('请选择 DeepSeek 官方服务地址。')
+        process.env.DEEPSEEK_BASE_URL || route.url
+      if (origin(url) !== origin(route.url)) throw Error('请选择 DeepSeek 官方服务地址。')
       found = true
     }
     // The panel mounts its own summarizer, which follows the session's model.
@@ -47,61 +100,80 @@ export function checkRoutes(ctx: Context, selection: Readonly<ModelSelection>) {
       throw Error('标题或摘要另设了其他模型，请改为跟随当前会话。')
     }
   }
-  if (!found) throw Error('当前环境没有启用官方 Flash 模型服务。')
+  if (!found) throw Error('当前环境没有启用这家的官方模型服务。')
+}
+
+// The last check, on the call DSH is about to send: a route registered here goes to its own official address or nowhere.
+export function guardAddress(ctx: Context) {
+  ctx.effect(() => () => registered.clear(), 'deepfall: forget model routes')
+  ctx.on('llm-pi-ai/request-headers', (request, _headers, next) => {
+    const url = registered.get(request.provider)
+    if (url && (origin(request.baseURL) !== origin(url) || !vendorOf(request))) throw Error('模型地址不是官方的，没有发出请求。')
+    return next()
+  })
 }
 
 // The isolated profile defaults to the API route even for account-only users.
 // Check presence through DSH, never read a token or switch on a request error.
-export async function flashProvider(ctx: Context) {
-  const key = brandString<CredentialRef>('DEEPSEEK_API_KEY')
-  if ((await ctx.get('credentials')?.describe(key))?.configured) return 'deepseek-official'
-  if ((await ctx.get('deepseekAccount')?.getState())?.status === 'credential-stored') return 'deepseek-account'
-  return undefined
+const has = async (ctx: Context, { key }: Route) => key ? !!(await ctx.get('credentials')?.describe(brandString<CredentialRef>(key)))?.configured
+  : (await ctx.get('deepseekAccount')?.getState())?.status === 'credential-stored'
+export async function connected(ctx: Context, vendor: Vendor) {
+  for (const route of vendor.routes) if (await has(ctx, route)) return route
 }
+// The vendor in use: the picked one while it has a key, else the first in the table that has one.
+export async function using(ctx: Context, picked?: string) {
+  for (const vendor of [...vendors.filter(v => v.id === picked), ...vendors]) {
+    const route = await connected(ctx, vendor)
+    if (route) return { vendor, route }
+  }
+}
+export const unconnected = '还没连上模型：在 Deepfall 设置里选一家填好 Key，或先登录 DeepSeek 官方账号。'
 
-export const thinkingLevels = ['off', 'low', 'medium', 'high'] as const
-export type Thinking = typeof thinkingLevels[number]
-export const isThinking = (v: unknown): v is Thinking => thinkingLevels.includes(v as Thinking)
-
-// The settings' thinking level, kept like the block list in one DSH storage
+// The settings' vendor and thinking level, kept like the block list in one DSH storage
 // domain of this profile. Low by default on the Mac: in the 0.22.0 retest the
 // hard tasks passed 24 of 24 runs, against 12 of 24 with off, and short everyday
 // ones took about as long. Windows has no such setting and stays off. DSH writes
-// the file only once a level is picked, so whoever never picked one follows this
-// default.
+// the file only once one is picked, and only what was picked, so whoever never
+// picked a level follows this default.
+type Settings = { thinking?: Thinking, vendor?: string }
 const standard: Thinking = win ? 'off' : 'low'
-export function installThinking(ctx: Context) {
-  let value = standard
-  let domain: { global: { get(): { thinking: Thinking }, set(v: { thinking: Thinking }): Promise<void> }, close(): Promise<void> } | undefined
+export function installSettings(ctx: Context) {
+  let value: Settings = {}
+  let domain: { global: { get(): Settings, set(v: Settings): Promise<void> }, close(): Promise<void> } | undefined
   const loaded = (async () => {
     const storage = ctx.get('storageDomain')
     if (!storage) return
     const opened = await storage.open(defineDomain({ name: 'deepfall_settings', version: 1, tables: {}, global: {
-      schema: z.object({ thinking: z.enum(thinkingLevels) }) as unknown as ZodType<{ thinking: Thinking }>, initial: { thinking: standard } } }))
+      schema: z.object({ thinking: z.optional(z.enum(thinkingLevels)), vendor: z.optional(z.string()) }) as unknown as ZodType<Settings>, initial: {} } }))
     domain = opened as unknown as typeof domain
-    value = domain!.global.get().thinking
-  })().catch(e => ctx.logger.warn('Deepfall 思考等级读取失败：%s', e))
+    value = domain!.global.get()
+  })().catch(e => ctx.logger.warn('Deepfall 设置读取失败：%s', e))
   ctx.effect(() => () => { void loaded.then(() => domain?.close()) }, 'deepfall: close settings')
   return {
-    get: async () => { await loaded; return value },
-    set: async (next: Thinking) => { await loaded; value = next; await domain?.global.set({ thinking: next }) },
+    get: async () => { await loaded; return { thinking: standard, ...value } },
+    set: async (next: Settings) => { await loaded; value = { ...value, ...next }; await domain?.global.set(value) },
   }
 }
 
-export async function prepareFlash(ctx: Context, agent: Agent, signal: AbortSignal, thinking: Thinking = 'off') {
+export async function prepare(ctx: Context, agent: Agent, signal: AbortSignal, vendor: Vendor, thinking: Thinking) {
   const current = agent.model.current()?.provider
-  const provider = !current || current === 'deepseek-official' ? await flashProvider(ctx) : current
-  if (!provider) throw Error('还没连上 DeepSeek：在 Deepfall 设置里填好 API Key，或先登录 DeepSeek 官方账号。')
+  // DSH's own default may already name this vendor's other route.
+  const route = vendor.routes.slice(1).find(r => r.provider === current && r.plugin) ?? await connected(ctx, vendor)
+  if (!route) throw Error(unconnected)
+  const { provider, url, key } = route, { model, images: { max, bytes } } = vendor
+  if (!route.plugin && !registered.has(provider)) {
+    const adapter = ctx.get('piAiProviders')
+    if (!adapter) throw Error('当前环境没有启用这家的官方模型服务。')
+    adapter.register(provider, { ...patience, apiKeyEnv: key, baseURL: url, maxRequestImages: max, maxRequestImageBytes: bytes, requestImageBudgetCount: max })
+    registered.set(provider, url)
+  }
   const target: ModelSelection = { provider, model }
   checkRoutes(ctx, target)
   const listed = await ctx.llm.listModels(provider)
-  if (!listed.some(m => m.id === model)) throw Error('未找到 Flash，请检查 DeepSeek 账号、API Key 和网络。')
+  if (!listed.some(m => m.id === model)) throw Error(`没找到 ${vendor.name}，请检查 ${vendor.brand} 的 Key 和网络。`)
   const info = await ctx.llm.resolveModelInfo(provider, model, signal)
-  if (!info.inputModalities?.includes('image')) throw Error('当前 Flash 配置未提供图像输入。')
-  // DSH lists the model's own efforts from least to most (DeepSeek: off, low,
-  // high, max); the four levels take them in order, the highest when fewer.
-  const efforts = info.reasoning?.efforts ?? []
-  const effort = efforts[Math.min(thinkingLevels.indexOf(thinking), efforts.length - 1)]
+  if (!info.inputModalities?.includes('image')) throw Error(`当前 ${vendor.name} 配置未提供图像输入。`)
+  const effort = info.reasoning?.efforts.find(e => e.id === vendor.levels[level(vendor, thinking)])
   if (effort) target.reasoningEffort = effort.id
   await ctx.llm.resolveCallConfig(target, signal)
   signal.throwIfAborted()
