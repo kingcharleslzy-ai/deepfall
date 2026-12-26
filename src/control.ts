@@ -92,8 +92,8 @@ type Control = {
   yieldId?: string
   continuation?: string
   next?: boolean
-  // The session is closing with nothing running.
-  quiet?: boolean
+  // The session is closing: with nothing running, or with a task to stop first.
+  closing?: 'idle' | 'busy'
   needsRead?: boolean
   // menus: ids of the top menu-bar items in the app's newest full read.
   focus: Map<string, { windowId?: string, focusedWindowId?: string, popup?: boolean, menus?: string[] }>
@@ -368,7 +368,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     const mark = phase === 'ready' && !s.failure ? s.teach?.mark : undefined
     if (phase !== 'active') delete s.teach?.mark
     // Closing an idle session interrupts nothing, so it is no pause to report; one that will not settle still is.
-    if (s.quiet && (phase === 'stopping' || phase === 'paused' && !queued(s.agent))) return
+    if (s.closing === 'idle' && (phase === 'stopping' || phase === 'paused')) return
     notify(s.agent, s.view, held ? unconfirmed : reply, held || (reply && s.failure) ? 'error' : done ? 'done' : cheer ? 'cheer' : undefined, mark)
   }
 
@@ -408,7 +408,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       timer = setTimeout(() => reject(new Error('等了几秒还没停稳，再点一次停止试试。')), 6000)
     })
     s.cleanup = Promise.race([drain(), deadline]).then(
-      () => show(s, 'paused', queued(agent) ? pending : s.deadline ?? '已暂停，键鼠松开了。你看下窗口里最后一步。'),
+      () => show(s, 'paused', queued(agent) && !s.closing ? pending : s.deadline ?? '已暂停，键鼠松开了。你看下窗口里最后一步。'),
       () => show(s, 'blocked', '还没确认停稳，键鼠可能没松开。看下窗口，再点一次停止。'),
     ).finally(() => {
       clearTimeout(timer)
@@ -472,7 +472,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     if (only && (action !== 'submit' || s.view.phase !== 'ready' || s.next || s.yieldId || s.continuation || queued(agent))) throw new Error(unsent)
     // A submit outside ready redirects: busy through its stop until the follow-up runs.
     s.next = action === 'submit' && s.view.phase !== 'ready'
-    s.quiet = action === 'disable' && s.view.phase === 'ready' && agent.status === 'idle' && !queued(agent)
+    s.closing = action !== 'disable' ? undefined : s.view.phase === 'ready' && agent.status === 'idle' ? 'idle' : 'busy'
     if (s.yieldId) {
       delete s.yieldId
       if (s.view.yieldId) show(s, 'paused', '已暂停，键鼠已释放。')
@@ -504,7 +504,6 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     if (s.view.phase !== 'paused') await halt(s)
     if (current !== s || s.revision !== revision || s.view.phase !== 'paused') return status(agent)
     if (action === 'disable') {
-      if (queued(agent)) throw new Error(pending)
       forget(s)
     } else if (action === 'redirect') {
       checkReady(agent)

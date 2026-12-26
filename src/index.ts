@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkRoutes, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, unconnected, using, vendorOf, vendors, type Vendor } from './model.ts'
+import { checkRoutes, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, unconnected, using, vendorOf, vendors, type Thinking, type Vendor } from './model.ts'
 import { installPanel, ownBuild } from './panel.ts'
 import { openPanelSession } from './session.ts'
 import { installControl, unsent } from './control.ts'
@@ -339,14 +339,33 @@ export function apply(ctx: Context) {
     if (session !== handle || (revision !== epoch && state.phase !== 'off')) return
     if (state.phase !== 'off') throw Error(state.detail)
     session = undefined
+    // A line this session never began goes back to the input box.
+    for (const { source, content } of [...handle.agent.inbox.nextStep, ...handle.agent.inbox.nextTurn]) {
+      const line = content.at(-1)
+      if (source.kind === 'user' && line?.type === 'text') panel.send({ type:'unsent', text:line.text })
+    }
     await handle.close()
   }
+  // Another model or thinking level: the open session is really closed first, then the choice is kept, then told. One that will
+  // not settle keeps everything as it was. Whatever arrives meanwhile waits here, for the new session.
+  let changing: Promise<boolean> | undefined, changes = 0
+  async function change(next: Parameters<typeof settings.set>[0], what: string) {
+    changes++
+    await end().catch(() => undefined)
+    const closed = !session
+    if (closed) await settings.set(next)
+    else panel.send({ type:'error', text:`手上这件还没停稳，${what}没换。看下窗口，再点一次停止，停稳了再换。` })
+    await pushState()
+    return closed
+  }
   const onPanel = async ({ action, text, id, only, mode, n }: { action: string, text?: string, id?: string, only?: boolean, mode?: string, n?: number }) => {
+    let changed = true
+    while (changing) changed = await changing
     // The input box opened: open and warm the private session while the user
     // types, with no model request; a submit then awaits the same opening.
     if (action === 'shown') {
       if (stale()) { lastDoneAt = 0; await end().catch(() => undefined) }
-      if (!session && !opening) void activeAgent(mode === 'teach').then(() => expLog('prewarm', { ok: true }), () => expLog('prewarm', { ok: false }))
+      if (!session && !opening && !changing) void activeAgent(mode === 'teach').then(() => expLog('prewarm', { ok: true }), () => expLog('prewarm', { ok: false }))
       return
     }
     if (action === 'activity' || action === 'idle') {
@@ -430,18 +449,13 @@ export function apply(ctx: Context) {
     // computer-use component is ready. Booleans and the provider name only.
     if (action === 'settings') return pushState()
     // A new thinking level applies from a fresh session, never mid-conversation.
-    if (action === 'thinking') {
-      if (!isThinking(text)) return
-      await settings.set({ thinking: text })
-      await end().catch(() => undefined)
-      return pushState()
-    }
     // Another vendor, the same way; one without a key yet is kept and takes over once it has one.
-    if (action === 'model') {
-      if (!vendors.some(v => v.id === text)) return
-      await settings.set({ vendor: text })
-      await end().catch(() => undefined)
-      return pushState()
+    if (action === 'thinking' || action === 'model') {
+      if (action === 'thinking' ? !isThinking(text) : !vendors.some(v => v.id === text)) return
+      const taken = action === 'thinking' ? change({ thinking: text as Thinking }, '思考等级') : change({ vendor: text }, '模型')
+      changing = taken.catch(() => false).finally(() => { changing = undefined })
+      await taken
+      return
     }
     // An account change: close the private session first; the panel then rewrites the login item, which restarts the host.
     if (action === 'restart') { await end().catch(() => undefined); panel.send({ type:'restart' }); return }
@@ -488,30 +502,37 @@ export function apply(ctx: Context) {
     if (action === 'stop') listening?.abort()
     const stop = action === 'stop' || action === 'pause' || (action === 'submit' && stopping(text))
     if (action === 'submit' && !text?.trim()) return
+    if (action === 'submit' && !stop && !changed) return panel.send({ type:'unsent', text })
     const revision = ++epoch
     // Nothing to stop: the panel's sent line is answered with the idle state.
     const stopped = () => panel.send({type:'status', phase:'off', detail:'随时开始', stopped:true})
+    // Overtaken before it reached a session: by a newer line or a stop it is dropped, by a change of model it goes back.
+    const seen = changes, late = () => { if (seen !== changes && action === 'submit' && !stop) panel.send({ type:'unsent', text }) }
     if (stop && !opening && !session) return stopped()
     // Ten idle minutes after the last task: drop the old screenshots and start clean
     // (already done when the input box opened, which also warms the new session).
     // The mode is locked as the line is taken: the other mode starts a new session, only from a settled one, never as a redirect.
     if (action === 'submit' && !stop) {
       if (opening) await opening.catch(() => undefined)
-      if (revision !== epoch) return
+      if (revision !== epoch) return late()
       const other = !!session && teach !== (mode === 'teach'), view = session && controller.status(session.agent)
       if (other && !(view?.phase === 'ready' || view?.phase === 'paused' && !view.yieldId)) return panel.send({ type:'error', text:'上一件还没停稳，这句没发出去。等它停下再发。' })
       if (stale() || other) {
         lastDoneAt = 0
         await end(revision)
-        if (revision !== epoch) return
+        if (revision !== epoch) return late()
       }
       asked = n
     }
     if (action === 'submit' || stop) panel.send({type:'reply',text:''})
     // The panel knows this line by its first word and its last mark; no other status may look like it.
-    if (!opening && !session) panel.send({type:'status',phase:'active',detail:`连接 ${(await inUse())?.name ?? '模型'}…`,next:true})
+    if (!opening && !session) {
+      const name = (await inUse())?.name ?? '模型'
+      if (revision !== epoch) return late()
+      panel.send({type:'status',phase:'active',detail:`连接 ${name}…`,next:true})
+    }
     const agent = await activeAgent(mode === 'teach')
-    if (revision !== epoch) return
+    if (revision !== epoch) return late()
     if (agent !== session?.agent) return stop && !session ? stopped() : undefined
     if (action === 'submit' && !stop && teach !== (mode === 'teach')) throw Error('会话模式已变，这句没发出去。')
     const state = await command(agent, { action: action as Action, text, at, only: only === true && action === 'submit' && !stop }, new AbortController().signal)
