@@ -19,6 +19,8 @@ export const teachRules = [
 ].join('\n')
 export const teachRefusal = '现在是只教不做：我只看不动手，这一步请你自己来。'
 export const closedTail = '」还没打开，请你先自己打开它，我再指给你看。'
+// Said beside the window read instead: whether the line means that app is the model's call.
+export const absentTail = '」这个软件没有在运行；原话里的这个词不一定指它，由你判断。'
 
 // Two gates before the usual ones: at the top only the program; inside it only six reads, and getApp only by a pid
 // the last listApps showed running (by name, id or path the host would start a stopped app).

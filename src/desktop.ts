@@ -1,7 +1,7 @@
 // Local decisions use DSH's own tool. No additional desktop tool
 // or window/element abstraction is exposed to the planner.
 import type { Known } from './blocklist.ts'
-import { closedTail } from './teach.ts'
+import { absentTail, closedTail } from './teach.ts'
 import { win } from './win.ts'
 
 export const program = 'cua_run_code'
@@ -154,12 +154,15 @@ var dfDiscover = async (head, aliases, front, order, words, teach, last, start) 
   const started = sole.length === 1 ? await dfOpen(sole[0], undefined, true).then(async () => (await cua.listApps()).find(a => a.pid && a.isRunning && a.id === sole[0]), () => undefined) : undefined
   // Otherwise a stopped target or a short alias is not a reason to inspect another
   // application's document. Let Flash resolve the target from the app list.
-  if (!named.length && !prior.length && !started && (aliases.length || /打开|启动|切换到|进入|\b(?:open|launch|start|switch to)\b/iu.test(head)))
-    return teach && aliases.length ? inspect("「" + aliases[0][0] + "${closedTail}") : undefined
+  // Teaching reads the window in front all the same, with that fact beside it: the word may be no app's name here.
+  const absent = teach && !named.length && aliases.length ? "「" + aliases[0][0] : ""
+  if (!absent && !named.length && !prior.length && !started && (aliases.length || /打开|启动|切换到|进入|\b(?:open|launch|start|switch to)\b/iu.test(head))) return
   const match = started ?? (named.length ? (named.length === 1 ? named[0] : undefined) : prior.length ? (prior.length === 1 ? prior[0] : undefined) : front && apps.find(a => a.pid === front.pid))
-  if (!match || /deepfall/i.test(match.displayName + " " + match.id)) return
+  if (!match || /deepfall/i.test(match.displayName + " " + match.id)) return absent ? inspect(absent + "${closedTail}") : undefined
   const app = await cua.getApp(String(match.pid))
   ${windowTargets}
+  if (absent && !windows.length) return inspect(absent + "${closedTail}"), { app }
+  if (absent) inspect(absent + "${absentTail}")
   // getWindows follows the window server's front-to-back order, so with several
   // document windows the first one carrying an AX window frame is the frontmost.
   const pick = targets.length === 1 ? targets[0] : windows.find(({bounds:b}) =>
