@@ -22,7 +22,7 @@ enum Quick {
     }
     static func norm(_ s: String) -> String { strip(s, "。！!.").lowercased() }
     // The plugin's stop phrase (src/index.ts), checked before any action name.
-    static func stopping(_ s: String) -> Bool { strip(s, "。！!.?？").range(of: "^(?:(停|停止|停下|别动|取消)(?:\\s+\\1){0,2}|(?:please\\s+)?(stop(?:\\s+(?:it|that|now))?|cancel(?:\\s+(?:it|that))?|abort|halt|never\\s?mind)(?:[\\s,.!]+\\2){0,2})$", options: [.regularExpression, .caseInsensitive]) != nil }
+    static func stopping(_ s: String) -> Bool { strip(s, "。！!.?？").lowercased().range(of: "^(?:(停|停止|停下|别动|取消)(?:\\s+\\1){0,2}|(?:please[\\s,.!]+)?(stop(?:\\s+(?:it|that|now))?|cancel(?:\\s+(?:it|that))?|abort|halt|never\\s?mind)(?:[\\s,.!]+(?:please|\\2)){0,3})$", options: .regularExpression) != nil }
     // "记住…" or "remember …": the rest of the line is a note for the notebook.
     static func noted(_ s: String) -> String? {
         s.range(of: "^(?:记住|remember(?:\\s+that)?(?=[\\s:：,，]))", options: [.regularExpression, .caseInsensitive])
