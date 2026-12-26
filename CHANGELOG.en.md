@@ -4,6 +4,17 @@
 
 What changed for people using Deepfall, newest first. The date under each heading is the release date (UTC), and the link next to it is that release's page with its installers. Versions before 0.14.0 are on the [releases page](https://github.com/kingcharleslzy-ai/deepfall/releases).
 
+## What's new in the next version (not released yet)
+
+- **Pick your model: DeepSeek, GPT, Gemini or Kimi.** Choose one under Settings › Model and add your own key. You can keep a key for each and switch without restarting. If you change nothing after the upgrade, it is still DeepSeek.
+- **Where the keys come from.** GPT takes a key from the OpenAI platform; a ChatGPT subscription does not include one, so create it separately. Gemini takes a key from Google AI Studio. Kimi takes the key that comes with a Kimi membership, with mainland China and international accounts chosen separately. Usage is billed to your own account.
+- **Screenshots and instructions go only to the one you picked.** An error never moves you to another company. Keys are kept only in the Keychain (Mac) or Credential Manager (Windows).
+- **Thinking levels follow the model.** GPT and Gemini have low, medium and high; Kimi has low and high; none of the three can be switched off. A level you picked before is kept, and a model without it uses the nearest one it has.
+- **Speech is recognised by the company you picked:** GPT's recogniser with GPT, Gemini's with Gemini. Kimi has none and borrows DeepSeek's; without DeepSeek connected, you type.
+- **Web search is only there with DeepSeek.** The other three do without that tool: they open web pages directly or search in your browser.
+- **When something is refused, Deepfall says by whom and why.** A wrong key, a used-up balance or allowance and an unsupported region are each named, with where to go. When a company asks for fewer requests, Deepfall waits as long as it says, up to a minute, and carries on instead of failing.
+- **This upgrade updates one small background component.** On the Mac that is usually a few MB; on Windows the whole runtime is downloaded again, so the first start takes longer.
+
 ## What's new in 0.22.0
 
 <sub>2026-12-23 · [v0.22.0](https://github.com/kingcharleslzy-ai/deepfall/releases/tag/v0.22.0)</sub>
