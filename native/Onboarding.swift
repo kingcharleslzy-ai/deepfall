@@ -45,6 +45,10 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
     // The settings model, whose office card the optional office step drives; set in the host's panel, which shows that step.
     weak var office: Settings?
     var finished: () -> Void = {}
+    // What the menu bar's own item does. After "Later" to macOS's question the background still holds the old answer.
+    var restart: () -> Void = {}
+    @Published var asked = false
+    @Published var restarted = false
     @Published var card: Card { didSet { OnboardingFlow.save(card); setup.forgo(); setup.watch(card == .permissions && window.isVisible) } }
     @Published var busy = ""
     lazy var window: NSWindow = {
@@ -77,6 +81,7 @@ final class Onboarding: NSObject, ObservableObject, NSWindowDelegate {
     // Once the microphone prompt is answered, the window comes back over the System Settings the grants before it opened,
     // after the system has put its own app back in front; not when the user has gone on to another app meanwhile.
     func open(_ pane: String) {
+        if pane == "Privacy_ScreenCapture" { asked = true }
         let there = NSWorkspace.shared.menuBarOwningApplication
         setup.open(pane) { [weak self] in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -540,23 +545,31 @@ struct OnboardingView: View {
             ("mic", tr("麦克风"), tr("听你说话，列表里是 Deepfall。只打字可以先跳过。"), setup.microphone == .authorized, "Privacy_Microphone")]
         let first = rows.firstIndex { !$0.3 }
         return VStack(spacing: 10) {
-            title(tr("允许三项系统权限"), tr("打开后这里会自动变绿，不用重启。"))
+            title(tr("允许三项系统权限"), tr("打开后这里会自动变绿。"))
             ForEach(rows.indices, id: \.self) { i in
                 let r = rows[i]
-                HStack(spacing: 12) {
-                    Image(systemName: r.3 ? "checkmark.circle.fill" : r.0).font(.title2)
-                        .foregroundStyle(r.3 ? Color.green : i == first ? whaleBlue : Color.secondary).frame(width: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(r.1).font(.headline)
-                        if !r.3 && i == first { Text(r.2).font(.callout).foregroundStyle(.secondary) }
-                        if r.3, r.4 == "Privacy_ScreenCapture", let note = setup.frameNote { Text(note).font(.callout).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 12) {
+                        Image(systemName: r.3 ? "checkmark.circle.fill" : r.0).font(.title2)
+                            .foregroundStyle(r.3 ? Color.green : i == first ? whaleBlue : Color.secondary).frame(width: 30)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(r.1).font(.headline)
+                            if !r.3 && i == first { Text(r.2).font(.callout).foregroundStyle(.secondary) }
+                            if r.3, r.4 == "Privacy_ScreenCapture", let note = setup.frameNote { Text(note).font(.callout).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        if r.3 { Text(tr("已允许")).foregroundStyle(.green) }
+                        else if i == first {
+                            Button(r.4 == "Privacy_Microphone" && setup.microphone == .notDetermined ? tr("允许") : tr("去系统设置开启")) { flow.open(r.4) }
+                                .buttonStyle(.borderedProminent).tint(whaleBlue)
+                        } else { Button(tr("未允许 · 打开")) { flow.open(r.4) }.buttonStyle(.link) }
                     }
-                    Spacer()
-                    if r.3 { Text(tr("已允许")).foregroundStyle(.green) }
-                    else if i == first {
-                        Button(r.4 == "Privacy_Microphone" && setup.microphone == .notDetermined ? tr("允许") : tr("去系统设置开启")) { flow.open(r.4) }
-                            .buttonStyle(.borderedProminent).tint(whaleBlue)
-                    } else { Button(tr("未允许 · 打开")) { flow.open(r.4) }.buttonStyle(.link) }
+                    if !r.3, r.4 == "Privacy_ScreenCapture", flow.asked {
+                        HStack(spacing: 4) {
+                            Text(tr("已经打开了，这里还没变绿？")).foregroundStyle(.secondary)
+                            Button(tr("重启后台")) { flow.restarted = true; flow.restart() }.buttonStyle(.link).disabled(flow.restarted)
+                        }.font(.caption).padding(.leading, 42)
+                    }
                 }
                 .padding(.horizontal, 16).padding(.vertical, r.3 || i != first ? 10 : 16)
                 .background(RoundedRectangle(cornerRadius: 12).fill(r.3 ? Color.green.opacity(0.08) : Color.secondary.opacity(i == first ? 0.1 : 0.05)))

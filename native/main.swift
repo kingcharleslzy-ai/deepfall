@@ -622,6 +622,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         }
         setup.tryPrompt = { [weak self] text in self?.tryPrompt(text) }
         onboarding.finished = { [weak self] in self?.say(tr("按 {快捷键} 就能叫我，随时开始", ["快捷键": self?.shortcut ?? ""])) }
+        onboarding.restart = { [weak self] in self?.restart() }
         onboarding.office = settings
         // This instance always runs on the host's pipe (see the end of this file).
         // An upgrade over a version without the onboarding has the login item and
@@ -1489,13 +1490,16 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         case "update-cancel": updates?.cancel()
         #endif
         case "continue": emit("idle", id: yieldId)
-        // As settings does, with the login item's account kept: the host ends its session and answers `restart`.
-        case "restart": onboarding.setup.keepAccount = true; say(tr("正在重启后台…")); emit(action)
+        case "restart": restart()
         // The host sees its pipe close and exits with the panel.
         case "quit": NSApp.terminate(nil)
         default: emit(action)
         }
     }
+
+    // As settings does, with the login item's account kept: the host ends its session and answers `restart`.
+    // Said after it is sent: sending clears the line that was up.
+    func restart() { onboarding.setup.keepAccount = true; emit("restart"); say(tr("正在重启后台…")) }
 
     @objc func openSettings() { settings.show() }
 
