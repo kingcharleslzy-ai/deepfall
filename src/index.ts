@@ -595,11 +595,12 @@ export function apply(ctx: Context) {
     return trial && picked === 'trial' ? complaint(trial, { fault: 'key' }) : tr(picked === '' ? unread : unconnected)
   }
   // What the relay last said of the trial in use: its numbers, or the refusal that ends it.
-  let left: Left | Fault | undefined
+  let left: Left | Fault | undefined, rounds = 0, newest = 0
   const refresh = async () => {
     if (!trial || await inUse() !== trial) return
-    const said = await askTrial(ctx)
-    if (said) { left = said; await pushState() }
+    const round = ++rounds, said = await askTrial(ctx)
+    // Asked twice, the newer answer stays, whichever comes in last.
+    if (said && round > newest) { newest = round; left = said; await pushState() }
   }
   // Nothing new begins once the day's time is used up, until the relay's own midnight. What is under way is finished.
   const over = async () => {
