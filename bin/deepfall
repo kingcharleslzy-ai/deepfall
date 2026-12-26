@@ -1,6 +1,8 @@
 #!/bin/sh
 # Deepfall's own headless DSH host: run | install | start | stop | uninstall [--all] | status, and office install | uninstall.
 # install.sh also calls `animator <Deepfall.app>`. Every path can be overridden from the environment.
+# Every line shown is in Chinese, or in English with DEEPFALL_LANG=en, which Deepfall.app sets for its own language.
+say() { if [ "${DEEPFALL_LANG:-}" = en ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 home="${DEEPFALL_HOME:-$HOME/Library/Application Support/Deepfall/home}"
 host="${DEEPFALL_HOST:-$HOME/Library/Application Support/Deepfall/host}"
 daily="${DAILY_DSH_HOME:-$HOME/.dsh}"
@@ -80,17 +82,17 @@ run)
     ${dev:+DEVELOPER_DIR=$dev} PATH="$node:/usr/bin:/bin:/usr/sbin:/sbin" \
     DSH_HOME="$home" DSH_AGENTS_HOME="$home/agents" DEEPFALL_CREDENTIALS_PATH="$credentials" \
     DEEPFALL_SKILLS="${self%/bin/*}/skills" \
-    /bin/sh -c 'pgrep -qf "$2 --profile deepfall" && { echo "Deepfall 已在运行。"; exit 0; }
+    /bin/sh -c 'pgrep -qf "$2 --profile deepfall" && { echo "$3"; exit 0; }
       mkdir -p "$DSH_AGENTS_HOME" || exit 1
       [ -n "$1" ] && { k="$(security find-generic-password -s "$1" -w)"; case $? in 0) export DEEPSEEK_API_KEY="$k";; 44) ;; *) exit 1;; esac; }
       for v in openai:OPENAI gemini:GEMINI kimi:KIMI kimi-intl:KIMI_INTL; do
         k="$(security find-generic-password -s "app.deepfall.api-key.${v%:*}" -w 2>/dev/null)" && export "DEEPFALL_${v#*:}_API_KEY=$k"
       done; unset k
-      exec node "$2" --profile deepfall' sh "$DEEPFALL_KEYCHAIN_SERVICE" "$bin"
+      exec node "$2" --profile deepfall' sh "$DEEPFALL_KEYCHAIN_SERVICE" "$bin" "$(say "Deepfall 已在运行。" "Deepfall is already running.")"
   ;;
 install)
-  [ -f "$bin" ] || { echo "找不到 DSH 宿主：$bin" >&2; exit 1; }
-  [ -x "$node/node" ] || { echo "找不到 node：$node/node（可用 DEEPFALL_NODE_DIR 指定）" >&2; exit 1; }
+  [ -f "$bin" ] || { say "找不到 DSH 宿主：$bin" "Can't find the DSH host: $bin" >&2; exit 1; }
+  [ -x "$node/node" ] || { say "找不到 node：$node/node（可用 DEEPFALL_NODE_DIR 指定）" "Can't find Node.js: $node/node (set DEEPFALL_NODE_DIR to its folder)" >&2; exit 1; }
   signed
   mkdir -p "$(dirname "$plist")" "$home/logs" || exit 1
   keep=new; [ -f "$plist" ] && keep=keep
@@ -122,13 +124,13 @@ EOF
   # reload goes through even when this script runs under that host. Rewriting an existing item keeps Settings' "start
   # at login" switch.
   set -m; ( trap '' HUP TERM; launchctl bootout "$domain/$label" 2>/dev/null; boot $keep ) & wait $! ||
-    { echo "开机自启项没有加载成功：$plist" >&2; exit 1; }
-  echo "已安装开机自启，Deepfall 由系统在后台托管，关掉终端也不会退出。"
+    { say "开机自启项没有加载成功：$plist" "The login item didn't load: $plist" >&2; exit 1; }
+  say "已安装开机自启，Deepfall 由系统在后台托管，关掉终端也不会退出。" "Deepfall now starts when you log in, and keeps running after you close Terminal."
   ;;
 start)
   # An older login item still runs `start` as its job: run in place.
   [ "$XPC_SERVICE_NAME" = "$label" ] && exec "$self" run
-  pids >/dev/null && { echo "Deepfall 已在运行。"; exit 0; }
+  pids >/dev/null && { say "Deepfall 已在运行。" "Deepfall is already running."; exit 0; }
   if loaded; then
     launchctl kickstart "$domain/$label" || exit 1
   elif [ -f "$plist" ]; then
@@ -139,15 +141,16 @@ start)
     mkdir -p "$home/logs" || exit 1
     signed
     nohup ${app:+"$app" --host} "$self" run </dev/null >>"$log" 2>&1 &
-    echo "（没有安装开机自启，已在后台启动；运行 deepfall install 可交给系统托管。）"
+    say "（没有安装开机自启，已在后台启动；运行 deepfall install 可交给系统托管。）" "(Started in the background. To start it every time you log in, run: deepfall install)"
   fi
-  echo "Deepfall 已启动，按唤醒快捷键（默认 ⌥ 空格，可在顶部菜单栏更改）唤醒语音，再按收起并关麦。"
+  say "Deepfall 已启动，按唤醒快捷键（默认 ⌥ 空格，可在顶部菜单栏更改）唤醒语音，再按收起并关麦。" \
+    "Deepfall is running. Press the shortcut (⌥ Space, or your own from the menu bar) to talk, and again to put it away and turn the mic off."
   ;;
 stop)
   # The login item's job, else the signed parent of a manual start, else an older bare `run`.
-  if loaded && launchctl kill SIGTERM "$domain/$label" 2>/dev/null; then echo "已通知 Deepfall 退出。"
-  elif p=$(hosts || pids); then kill $p && echo "已通知 Deepfall 退出。"
-  else echo "Deepfall 没有在运行。"
+  if loaded && launchctl kill SIGTERM "$domain/$label" 2>/dev/null; then say "已通知 Deepfall 退出。" "Asked Deepfall to quit."
+  elif p=$(hosts || pids); then kill $p && say "已通知 Deepfall 退出。" "Asked Deepfall to quit."
+  else say "Deepfall 没有在运行。" "Deepfall isn't running."
   fi
   ;;
 uninstall)
@@ -158,23 +161,23 @@ uninstall)
     i=0; while up && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
     # Only once the host and its parent are gone do the folders, then the login item that
     # names them for a retry, and the keychain item go.
-    up && { echo "Deepfall 后台没有在 10 秒内退出，数据和钥匙串条目都还在，请稍后重试。" >&2; exit 1; }
+    up && { say "Deepfall 后台没有在 10 秒内退出，数据和钥匙串条目都还在，请稍后重试。" "Deepfall didn't quit within 10 seconds. Your data and keychain items are still here. Try again in a bit." >&2; exit 1; }
     launchctl enable "$domain/$label" 2>/dev/null
     for d in "$home" "$host" "$HOME/Library/Application Support/Deepfall"; do
       case "$d" in ""|/|"$HOME"|"$daily"|"$daily"/*) continue ;; esac
       case "$daily" in "$d"/*) continue ;; esac
-      rm -rf "$d" || { echo "没能删除 ${d}，开机自启项和钥匙串条目都还在，请稍后重试。" >&2; exit 1; }
+      rm -rf "$d" || { say "没能删除 ${d}，开机自启项和钥匙串条目都还在，请稍后重试。" "Couldn't delete ${d}. The login item and keychain items are still here. Try again in a bit." >&2; exit 1; }
     done
     rm -f "$plist" || exit 1
     defaults delete app.deepfall.panel 2>/dev/null
     for v in "" .openai .gemini .kimi .kimi-intl; do
       while security delete-generic-password -s "app.deepfall.api-key$v" >/dev/null 2>&1; do :; done
     done
-    echo "已停止后台，删除了 Deepfall 的数据和专用钥匙串条目；日常 DSH 没有改动。"
+    say "已停止后台，删除了 Deepfall 的数据和专用钥匙串条目；日常 DSH 没有改动。" "Deepfall is stopped, and its data and keychain items are deleted. DSH itself wasn't touched."
     exit 0
   fi
-  rm -f "$plist" && echo "已移除开机自启。"
-  pids >/dev/null && echo "还有从终端启动的 Deepfall 在运行，可用 deepfall stop 停止。"
+  rm -f "$plist" && say "已移除开机自启。" "Deepfall won't start at login anymore."
+  pids >/dev/null && say "还有从终端启动的 Deepfall 在运行，可用 deepfall stop 停止。" "A Deepfall started from Terminal is still running. To stop it, run: deepfall stop"
   exit 0
   ;;
 office)
@@ -184,20 +187,20 @@ office)
   # the official source and the public domestic mirrors first sends 64 KB, the next on failure. No key reaches it.
   venv="${DEEPFALL_OFFICE_VENV:-$HOME/.local/share/deepfall/office-venv}"; part="$venv.part"; olog="$home/logs/office.log"
   case "$2" in
-  uninstall) rm -rf "$venv" "$part" && echo "已卸载办公文档直编。"; exit ;;
+  uninstall) rm -rf "$venv" "$part" && say "已卸载办公文档直编。" "Removed. Deepfall won't edit Office files in place anymore."; exit ;;
   install) ;;
-  *) echo "用法：deepfall office install | uninstall" >&2; exit 2 ;;
+  *) say "用法：deepfall office install | uninstall" "Usage: deepfall office install | uninstall" >&2; exit 2 ;;
   esac
   unset DEEPSEEK_API_KEY DEEPFALL_OPENAI_API_KEY DEEPFALL_GEMINI_API_KEY DEEPFALL_KIMI_API_KEY DEEPFALL_KIMI_INTL_API_KEY
   dev=$(devdir); [ -z "$dev" ] || export DEVELOPER_DIR="$dev"
-  fail() { echo "没装好：$1。日志：$olog"; rm -rf "$part"; exit 1; }
-  mkdir -p "$home/logs" && rm -rf "$part" && mkdir -p "$part/py" || fail "建不了文件夹 $part"
+  fail() { say "没装好：$1。日志：$olog" "It didn't install. $2. Log: $olog"; rm -rf "$part"; exit 1; }
+  mkdir -p "$home/logs" && rm -rf "$part" && mkdir -p "$part/py" || fail "建不了文件夹 $part" "Couldn't make the folder $part"
   : >"$olog"; pid=
-  trap '[ -z "$pid" ] || kill $pid 2>/dev/null; rm -rf "$part"; echo "已取消。"; exit 1' INT TERM
+  trap '[ -z "$pid" ] || kill $pid 2>/dev/null; rm -rf "$part"; say "已取消。" "Canceled."; exit 1' INT TERM
   # The sources by who answered first, then the rest in the given order.
   order() { p=$1; shift; : >"$part/won"; for s; do { curl -fsL -r 0-65535 --max-time 4 -o /dev/null "$s$p" && echo "$s" >>"$part/won"; } & done; wait
     { cat "$part/won"; printf '%s\n' "$@"; } | awk '!seen[$0]++'; }
-  step() { echo "DEEPFALL_PROGRESS:$1:$2（$(echo "$3" | cut -d/ -f3)）"; }
+  step() { from=$(echo "$4" | cut -d/ -f3); echo "DEEPFALL_PROGRESS:$1:$(say "$2（$from）" "$3 ($from)")"; }
   case $(uname -m) in
     arm64) f=aarch64; sha=31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c ;;
     *) f=x86_64; sha=9e108fdb39f20ebcd1e618c3ece8d34e9b98731429e5f81729c867e94604b191 ;;
@@ -205,36 +208,36 @@ office)
   f="/20261215/cpython-3.14.11%2B20261215-$f-apple-darwin-install_only_stripped.tar.gz"; got=no
   for s in $(order "$f" https://github.com/astral-sh/python-build-standalone/releases/download \
       https://registry.npmmirror.com/-/binary/python-build-standalone https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone); do
-    step 20 "下载 Python 3.14，约 24 MB" "$s"
+    step 20 "下载 Python 3.14，约 24 MB" "downloading Python 3.14, about 24 MB" "$s"
     curl -fsSL --connect-timeout 15 --speed-limit 51200 --speed-time 20 -C - "$s$f" -o "$part/py.tgz" 2>>"$olog" & pid=$!
     wait $pid || { [ $? -ne 33 ] || rm -f "$part/py.tgz"; continue; }
     [ "$(shasum -a 256 "$part/py.tgz" | cut -d' ' -f1)" = $sha ] && { got=yes; break; }
-    rm -f "$part/py.tgz"; echo "校验不通过：$s" >>"$olog"
+    rm -f "$part/py.tgz"; say "校验不通过：$s" "Failed the check: $s" >>"$olog"
   done
-  [ $got = yes ] || fail "Python 没下载下来，官方源和国内镜像都没成功"
-  tar -xzf "$part/py.tgz" --strip-components 1 -C "$part/py" 2>>"$olog" || fail "Python 解压失败"
+  [ $got = yes ] || fail "Python 没下载下来，官方源和国内镜像都没成功" "Python wouldn't download, from the official site or the China mirrors"
+  tar -xzf "$part/py.tgz" --strip-components 1 -C "$part/py" 2>>"$olog" || fail "Python 解压失败" "Python wouldn't unpack"
   got=no
   for s in $(order /lxml/ https://pypi.org/simple https://pypi.tuna.tsinghua.edu.cn/simple https://mirrors.ustc.edu.cn/pypi/simple); do
-    step 50 "安装 Word、Excel、PPT 组件，约 15 MB" "$s"
+    step 50 "安装 Word、Excel、PPT 组件，约 15 MB" "adding Word, Excel, and PowerPoint support, about 15 MB" "$s"
     "$part/py/bin/python3" -I -m pip --isolated install --disable-pip-version-check --no-input --only-binary :all: --require-hashes \
       --no-warn-script-location --progress-bar off --timeout 15 --retries 1 --cache-dir "$part/cache" -i "$s/" -r "${self%/bin/*}/src/office.txt" >>"$olog" 2>&1 & pid=$!
     wait $pid && { got=yes; break; }
   done
-  [ $got = yes ] || fail "组件没装上，官方源和国内镜像都没成功"
-  echo "DEEPFALL_PROGRESS:90:核对能否打开 Word、Excel、PPT"
-  "$part/py/bin/python3" -I -c 'import docx, openpyxl, pptx, lxml' 2>>"$olog" || fail "装好的组件打不开"
-  rm -rf "$venv" && mkdir -p "$(dirname "$venv")" && mv "$part/py" "$venv" && rm -rf "$part" || fail "放不进 $venv"
-  echo "已装好办公文档直编。"
+  [ $got = yes ] || fail "组件没装上，官方源和国内镜像都没成功" "Word, Excel, and PowerPoint support wouldn't download, from the official site or the China mirrors"
+  echo "DEEPFALL_PROGRESS:90:$(say "核对能否打开 Word、Excel、PPT" "checking that Word, Excel, and PowerPoint files open")"
+  "$part/py/bin/python3" -I -c 'import docx, openpyxl, pptx, lxml' 2>>"$olog" || fail "装好的组件打不开" "What got installed won't open"
+  rm -rf "$venv" && mkdir -p "$(dirname "$venv")" && mv "$part/py" "$venv" && rm -rf "$part" || fail "放不进 $venv" "Couldn't move it to $venv"
+  say "已装好办公文档直编。" "Installed. Deepfall can now edit Office files in place."
   ;;
 animator) [ -n "$2" ] && animator "$2" ;;
 status)
-  if loaded; then echo "托管：已交给系统托管（开机自启）"
-  elif [ -f "$plist" ]; then echo "托管：已有开机自启项但未加载（${plist}）"
-  else echo "托管：未安装开机自启"
+  if loaded; then say "托管：已交给系统托管（开机自启）" "Login item: on (starts when you log in)"
+  elif [ -f "$plist" ]; then say "托管：已有开机自启项但未加载（${plist}）" "Login item: there but not loaded (${plist})"
+  else say "托管：未安装开机自启" "Login item: none"
   fi
-  p=$(pids || hosts) && echo "宿主：运行中（进程 $(echo $p)）" || echo "宿主：未运行"
-  pgrep -qf '/Contents/MacOS/Deepfall( --deepfall-panel)?$' && echo "小窗：运行中" || echo "小窗：未运行"
-  pgrep -qx dsh-cua-native && echo "电脑操作辅助进程：运行中" || echo "电脑操作辅助进程：未运行"
+  p=$(pids || hosts) && say "宿主：运行中（进程 $(echo $p)）" "Background service: running (process $(echo $p))" || say "宿主：未运行" "Background service: not running"
+  pgrep -qf '/Contents/MacOS/Deepfall( --deepfall-panel)?$' && say "小窗：运行中" "Panel: running" || say "小窗：未运行" "Panel: not running"
+  pgrep -qx dsh-cua-native && say "电脑操作辅助进程：运行中" "Computer control helper: running" || say "电脑操作辅助进程：未运行" "Computer control helper: not running"
   ;;
-*) echo "用法：deepfall run | install | start | stop | uninstall [--all] | status | office install|uninstall" >&2; exit 2 ;;
+*) say "用法：deepfall run | install | start | stop | uninstall [--all] | status | office install|uninstall" "Usage: deepfall run | install | start | stop | uninstall [--all] | status | office install|uninstall" >&2; exit 2 ;;
 esac
