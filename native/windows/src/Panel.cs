@@ -84,8 +84,10 @@ namespace Deepfall
         // complained, or when asked again a while later.
         bool answered;
         readonly DispatcherTimer unanswered = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        // The trial is being left: said once the host is back.
+        // The trial is being left: said once the host is back. A host that does not let go of it in time is started again anyway;
+        // it has 5 seconds to tell the relay, and its session to close before that.
         bool leaving;
+        readonly DispatcherTimer overdue = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         // Nothing new goes to a host that has yet to say it uses the one chosen, or that is letting go of the trial.
         bool Settled => hostUp && Wanted == null && !leaving;
         public void Use(string id)
@@ -179,6 +181,7 @@ namespace Deepfall
             host.Failed += text => { Down(); Say($"{text} 可在托盘菜单里点「重启后台」。", true); Prep = text; settings?.Prep(); };
             host.Progress += text => { Say(text); Prep = text; settings?.Prep(); };
             unanswered.Tick += (_, __) => { unanswered.Stop(); answered = true; if (Wanted != null) host.Send(new { action = "settings" }); };
+            overdue.Tick += (_, __) => RestartHost();
             hotkey.Pressed += OnHotkey;
             // Locking the screen pauses a running task, as on the Mac.
             SystemEvents.SessionSwitch += (_, e) => { if (e.Reason == SessionSwitchReason.SessionLock && Working) host.Send(new { action = "pause" }); };
@@ -401,7 +404,7 @@ namespace Deepfall
                     if (beating) detail = beat!;
                     if (beating || !Equals(was, spot)) Render();
                     break;
-                case "restart": RestartHost(); break;
+                case "restart": RestartHost(null); break;
             }
         }
 
@@ -585,21 +588,25 @@ namespace Deepfall
         }
         public string HotkeyText => prefs.Hotkey;
         public void SetAutostart(bool on) { Autostart.Set(on); prefs.StartAtSignIn = on; prefs.Save(); }
-        public void RestartHost() => RestartHost(null);
+        // In the middle of leaving the trial the host may not have let go of it: it is told whom to use instead, a maker with a key.
+        public void RestartHost() => RestartHost(leaving ? Wanted ?? Maker.All.FirstOrDefault(m => m.Stored)?.Id : null);
         // With the maker to run on once it is back, when a key was just saved for it.
-        public void RestartHost(string? use) { Wanted = use ?? Wanted; Down(); Say($"正在重启后台…"); host.Restart(); }
+        public void RestartHost(string? use) { overdue.Stop(); Wanted = use ?? Wanted; Down(); Say($"正在重启后台…"); host.Restart(); }
         // Out of the trial, its pass already deleted: the host gives the pass up with the relay and asks for a restart. A host that is
-        // away starts again without it, on a maker with a key.
+        // away starts again without it.
         public void Leave()
         {
             CancelVoice();
-            (leaving, Wanted) = (true, hostUp ? null : Maker.All.FirstOrDefault(m => m.Stored)?.Id);
-            if (hostUp) host.Send(new { action = "leave" }); else RestartHost();
+            (leaving, Wanted) = (true, null);
+            if (!hostUp) { RestartHost(); return; }
+            host.Send(new { action = "leave" });
+            overdue.Start();
         }
         // The host's first answer can come before it has its keys, so a moment later.
         async System.Threading.Tasks.Task SayLeft()
         {
             await System.Threading.Tasks.Task.Delay(2000);
+            if (Vendor == "trial") return;   // a new code came in meanwhile
             Say(ModelName == null ? $"已退出试用。选一家填好 Key，就能接着用。" : (FormattableString)$"已退出试用，现在用的是 {ModelName}。");
             Tell(notice!);
         }

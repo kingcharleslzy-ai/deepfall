@@ -60,7 +60,8 @@ namespace Deepfall
             var name = Lines.PipeName();
             var security = new PipeSecurity();
             security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User!, PipeAccessRights.FullControl, AccessControlType.Allow));
-            var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
+            // Room for what the panel says: without it a host that has stopped reading holds up the panel's own window too.
+            var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 65536, security);
             var process = Run(new[] { Dsh, "--profile", "deepfall" }, name);
             lock (gate) { if (mine != generation) { server.Dispose(); Kill(process); return; } node = process; pipe = server; }
             var connected = server.WaitForConnectionAsync();
@@ -177,6 +178,7 @@ namespace Deepfall
             if (old != null) old.WaitForExit(waitMs);
             // Whatever is left of this host (Node, its commands) ends; DSH's shared helper broke away and stays.
             Native.TerminateJobObject(job, 0);
+            old?.WaitForExit(waitMs);   // a moment, but until it is gone the job takes no new process in
         }
         public void Restart() { Stop(); Start(); }
         static void Kill(Process p) { try { if (!p.HasExited) p.Kill(); } catch { } }
