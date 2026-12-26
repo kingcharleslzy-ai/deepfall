@@ -267,7 +267,12 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     // item, Deepfall's folder and keychain item; only once it reports the host gone do
     // the app copies the dmg and the installer placed go to the Trash, so a failure
     // leaves everything to retry. The daily DSH stays as it is.
+    // The script stops the host, which tells this panel to quit and closes its pipe. The app still has to go to the
+    // Trash then, so while this is set neither of them ends the panel: uninstall() does, or leaves it for another try.
+    static var uninstalling = false
     func uninstall() {
+        Settings.uninstalling = true
+        defer { Settings.uninstalling = false }
         var env = ProcessInfo.processInfo.environment
         env.merge(Setup.agent) { $1 }
         // A custom DEEPFALL_HOST or DEEPFALL_HOME in the login item names where the script really lives.

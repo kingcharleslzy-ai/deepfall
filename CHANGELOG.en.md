@@ -29,6 +29,7 @@ What changed for people using Deepfall, newest first. The date under each headin
 - **DeepSeek requests and recordings only go to the official address.** A `DEEPSEEK_BASE_URL` set for other software no longer affects Deepfall.
 - **Links and buttons in Settings keep the right colors after switching between light and dark (Windows).** Before, only a restart brought them back.
 - **An empty input box no longer holds back an update (Mac).** Coming from 0.22.0, you may still run into this once: if Deepfall keeps saying “手上这件做完我就自动升级” (I will upgrade once this is done) after you click **安装更新** (Install Update), press <kbd>Esc</kbd> to close the input box and the update goes on. From this version it no longer happens.
+- **Uninstalling completely now moves the app to the Trash (Mac).** The confirmation always said so, but the app stayed where it was.
 - **This upgrade updates one small background component.** On the Mac that is usually a few MB; on Windows the whole runtime is downloaded again, so the first start takes longer.
 
 ## What's new in 0.22.0

@@ -729,7 +729,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                 pending.removeFirst(start)
             }
             if !pending.isEmpty { deliver(pending[...]) }
-            DispatchQueue.main.async { NSApp.terminate(nil) }
+            DispatchQueue.main.async { if !Settings.uninstalling { NSApp.terminate(nil) } }
         }
     }
 
@@ -1634,7 +1634,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                 return row
             }
             return
-        case "quit": NSApp.terminate(nil); return
+        case "quit": if !Settings.uninstalling { NSApp.terminate(nil) }; return
         // Only for the line just sent and only once it settled; the reply above it is its line.
         case "mark": if data["n"] as? Int == asks, phase == "ready" { guide.show(data, text: reply) }
         // Back in the box, unless something else is being typed there.
