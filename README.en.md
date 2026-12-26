@@ -3,7 +3,7 @@
 <h3 align="center">Open-source desktop AI assistant built for DeepSeek · macOS and Windows</h3>
 
 <p align="center">
-  Press <kbd>⌥</kbd> + <kbd>Space</kbd> (<kbd>Alt</kbd> + <kbd>Space</kbd> on Windows) and say or type what you want. DeepSeek Flash reads your screen and gets it done across your apps.
+  Press <kbd>⌥</kbd> + <kbd>Space</kbd> (<kbd>Alt</kbd> + <kbd>Space</kbd> on Windows) and say or type what you want. Deepfall reads your screen and gets it done across your apps.
 </p>
 
 <p align="center">
@@ -27,18 +27,18 @@
   <a href="README.md"><strong>简体中文</strong></a>　·　<a href="#install">Install</a>　·　<a href="#permissions-and-privacy">Privacy</a>　·　<a href="#faq">FAQ</a>　·　<a href="CHANGELOG.en.md">Changelog</a>　·　<a href="https://github.com/kingcharleslzy-ai/deepfall/issues/new">Feedback</a>
 </p>
 
-- **Native on Mac and Windows.** The Mac build is a `.dmg` of about 12.4 MB, signed with an Apple Developer ID and notarized by Apple, universal for Apple Silicon and Intel. The Windows 10/11 (x64) installer is about 22 MB, with a portable build of about 14 MB. Double-click to install: no terminal and no administrator rights.
-- **Installs in mainland China without a proxy.** When it first sets up the background service or an extension, it tries the official registry and a public mirror in China (npmmirror) for a few seconds each, downloads from the faster one, switches over if one stalls, and checks every file against a locked manifest.
-- **Tuned for DeepSeek Flash.** It is the default: accurate clicks, fast runs, and it lets go the moment you step in. You can also [switch to your own GPT, Gemini or Kimi](#switch-to-gpt-gemini-or-kimi). The interface comes in English and Chinese, and with the English one Deepfall answers in the language you speak.
-- **You can watch every step, change course or stop.** The title bar shows, live, what the model says this step is doing, with “step N · X s”. Say one more sentence and it carries on with the change; say “stop” or click Stop and it stops.
-- **Optional one-click office documents.** Install or remove “Edit Office files in place” from onboarding or Settings in one click. Batch edits to named Word, Excel and PowerPoint files then happen right in the files, and it reads, merges and creates PDFs too; without it, Deepfall works through the apps as usual. Its Python environment is not part of the main installer.
-- **Bluebell the desktop pet, or a minimal capsule.** By default an original pet called Bluebell lives on your desktop: she changes pose with each step, sends flowers flying when you rub her head, plays peekaboo when you drop her at a screen edge, and after 3 quiet minutes tucks herself in to sleep, using no power. Prefer something quieter? Right-click and switch to the minimal capsule.
-- **Runs on your computer, and stays restrained.** The panel and the background talk over private pipes, with no listening ports. Your key lives in the Mac keychain or Windows Credential Manager. Apps on your block list are off limits. Model calls go through your own API key, so you pay only for what you use.
+- **It does the clicking and typing for you.** Ask in one sentence. Deepfall works in Chrome, Word, Finder and your other desktop apps, then checks the result. With an optional add-on it also edits Word, Excel and PowerPoint files directly, and reads, merges and creates PDFs.
+- **You see every step.** The panel shows what it is doing right now, with the step number and the time. Click the small arrow to watch the code it writes.
+- **You can stop it or change your mind at any time.** Say one more sentence and it carries on with the change. Say “stop” or click **Stop** and it stops. You can keep using other apps while it works, and it lets go the moment you click or type in the one it is using.
+- **Your choice of model.** DeepSeek Flash is the default and the one Deepfall is tuned for. [GPT, Gemini and Kimi](#switch-to-gpt-gemini-or-kimi) work too. Bring your own key, or [try it with an invite code](#got-an-invite-code).
+- **Careful with your data.** Screenshots and instructions go only to the company whose model you picked; with an invite code they pass through Deepfall's relay first. Your key stays in the Mac keychain or Windows Credential Manager. Apps on your block list are off limits.
+- **Mac and Windows, English and Chinese.** Double-click to install, with no terminal and no administrator rights. In English, Deepfall answers in the language you speak to it.
+- **Bluebell the desktop pet, or a minimal bar.** Bluebell is an original character who lives on your desktop. She changes pose with each step, sends flowers flying when you rub her head, plays peekaboo at the screen edge and falls asleep after 3 quiet minutes. Prefer something quieter? Right-click her and switch to the minimal bar.
 
 <p align="center">
-  <img src="assets/hero-demo.gif" width="512" alt="Deepfall 0.21 promo preview: after one sentence, the AI pointer filters, sorts and stars rows on a web page, switches to TextEdit and types, creates a card in Contacts, and steps through =SUM formulas cell by cell in WPS; it also shows Bluebell turning see-through so your mouse stays free, falling asleep after 3 idle minutes, the pet and capsule looks, and the Windows build">
+  <img src="assets/hero-demo.gif" width="512" alt="Deepfall 0.21 promo preview: after one sentence, the AI pointer filters, sorts and stars rows on a web page, switches to TextEdit and types, creates a card in Contacts, and steps through =SUM formulas cell by cell in a spreadsheet; it also shows Bluebell turning see-through so your mouse stays free, falling asleep after 3 idle minutes, the pet and the minimal bar, and the Windows build">
   <br>
-  <sub>Promo preview, cut from real recordings in a Mac virtual machine, with a Windows clip on a real PC near the end. Some parts are sped up, marked top right. The recorder cannot capture the pointer, so the AI pointer is redrawn from the real action log, as noted bottom left. All demo data is made up; on-screen text is Chinese.</sub>
+  <sub>Promo preview, cut from real recordings in a Mac virtual machine, with a clip from a real Windows PC near the end. Sped-up parts are marked top right. The recorder cannot capture the pointer, so it is redrawn from the real action log, as noted bottom left. All demo data is made up; on-screen text is Chinese.</sub>
 </p>
 
 ## What it can actually do
@@ -47,13 +47,17 @@ Say any of these, or paste one into the panel:
 
 | Job | Say |
 | --- | --- |
-| **Find an image, build slides** | Search the web for a seaside sunset. Right-click to save a photo, then put it on the cover of a three-slide weekend itinerary in WPS. |
-| **Do the sums, fill it in** | Calculate 128 × 17 + 36 in Calculator. Put the expression and result in a new TextEdit document. Leave it unsaved. |
-| **Click through a web page** | Visit example.com in the browser, follow the link and tell me the final page title and address. |
-| **Tidy files** | In Downloads, create a Weekend folder with Originals and Picks inside. Keep existing items and show me the folder when done. |
-| **Read the screen and answer** | Look at the window in front of me and tell me which row of the table has the largest amount. |
+| **Find an image, build slides** | Search the web for a beach at sunset and save one of the photos. Put it on the cover of a three-slide PowerPoint about a weekend in San Diego. |
+| **Do the math, fill it in** | Work out 128 × 17 + 36 in Calculator. Put the expression and the result in a new TextEdit document. Leave it unsaved. |
+| **Click through a web page** | Go to example.com in the browser, follow the link and tell me the title and address of the page it opens. |
+| **Tidy files** | In Downloads, create a Weekend folder with Originals and Picks inside. Leave everything already there alone, and show me the folder when you're done. |
+| **Read the screen and answer** | Look at the window in front of me. Which row of the table has the largest amount? |
 
-Changed your mind midway? Say “Make it Qingdao and keep that photo.” Deepfall stops cleanly, rereads the window and continues with the change. Saying “stop”, “cancel” or “never mind” stops the task.
+Changed your mind midway? Say “Make it Monterey and keep that photo.” Deepfall stops cleanly, rereads the window and continues with the change.
+
+<p align="center">
+  <img src="assets/09-hero-workspace.png" width="100%" alt="Deepfall at work: the panel at the top of the screen shows 执行中 (working) with a red stop button while a browser below searches the web by itself">
+</p>
 
 **Latest: 0.22.0.** Bluebell and the bar each come in three sizes: pick one under Settings › Experience and it changes at once and is remembered. With the optional “Edit Office files in place”, Deepfall now reads, merges and creates PDFs with nothing more to download, and Chinese fonts are embedded in the file. On the Mac, files can be dragged into another app, pop-up menus take the keyboard, a value filled in is really saved, and quitting or upgrading right after opening no longer hangs in the background. A file that cannot be read is given up after 15 seconds, so the task goes on another way. On the Mac the thinking level is now Low by default, so complex tasks are more likely to be finished; pick Off in Settings for more speed. [Full changelog →](CHANGELOG.en.md)
 
@@ -64,50 +68,40 @@ Changed your mind midway? Say “Make it Qingdao and keep that photo.” Deepfal
 
 > **Experimental.** Longer tasks can take several minutes and complex layouts can still trip it up. Start with windows that hold nothing private, and ask it to stop before consequential actions.
 
-## What using it is like
-
-- **Just say it.** Press the shortcut and talk, or click the panel to type. Deepfall clicks, types and checks the result in Chrome, WPS, Finder and any other desktop app.
-- **It never fights you for the mouse.** Move, scroll or type in other apps and it keeps working. Touch the app it is operating and it lets go at once. After you have been idle for 3 seconds it rereads the window and carries on.
-- **Download and go, and your setup stays as it is.** On a Mac, a `.dmg` of about 12.4 MB: drag it into Applications and open it. On Windows, an installer of about 22 MB: double-click it. The onboarding installs the background service. Its own background process, its own data folder, no listening ports, and none of the plugins, hooks or patches from your everyday DSH.
-
-<p align="center">
-  <img src="assets/09-hero-workspace.png" width="100%" alt="Deepfall at work: the panel at the top of the screen shows 执行中 (working) with a red stop button while a browser below searches the web by itself">
-</p>
-
 ## The panel and the menu
 
-There is one slim panel, centred at the top of the screen. It never takes focus or covers your windows. The screenshots on this page show the Chinese interface; the English one has the same layout.
+There is one slim panel. It opens next to Bluebell, or at the top center of the screen if you use the minimal bar. The screenshots on this page show the Chinese interface; the English one has the same layout.
 
 | State | Screenshot | What is happening |
 | --- | --- | --- |
-| **Standby** | <img src="assets/01-panel-idle-standby.png" width="400" alt="Standby panel: whale icon, Deepfall, 点击打字 (click to type) and a microphone on the right"> | Click the panel to type. Click the microphone to listen: just talk, and about 1.5 seconds of silence ends the sentence and starts the task. You can keep going sentence after sentence. |
+| **Standby** | <img src="assets/01-panel-idle-standby.png" width="400" alt="Standby panel: whale icon, Deepfall, 点击打字 (click to type) and a microphone on the right"> | Click the panel to type, or the microphone to talk. About 1.5 seconds of silence ends the sentence and starts the task. You can keep going, sentence after sentence. |
 | **Typing** | <img src="assets/02-panel-typing.png" width="400" alt="Typing: the field reads 算一下 19 乘 23 (work out 19 times 23), with send and microphone buttons on the right"> | Press Return or the blue arrow to send, <kbd>⇧</kbd> + Return for a new line, <kbd>Esc</kbd> to leave. |
-| **Hide on hover** | <img src="assets/03-panel-hover-fold.png" width="400" alt="On hover, an × appears at the top left of the panel"> | Hover and an × appears at the top left. Click it or press the shortcut again to hide the panel and turn the mic off. **The running task is not affected.** |
-| **Short reply bubble** | <img src="assets/05-panel-reply-bubble.png" width="400" alt="A reply bubble below the panel: 19 乘 23 等于 437 (19 times 23 is 437)"> | The answer opens below the panel in one sentence. Pure actions show no bubble, just Done for 2 seconds. |
-| **Menu** | The menu bar icon and a right click on Bluebell open the same menu | Only the everyday rows: Show panel / Hide panel (with its shortcut), Quick actions (once you have saved some), Guide mode, just this once, Stop this task / Continue (while there is a task), Update now (only when a new version is ready), Switch to the minimal bar / Bring back Bluebell, Settings… (<kbd>⌘</kbd> + <kbd>,</kbd>), Restart background service and Quit Deepfall. Theme, the sizes of Bluebell and the bar, Bluebell's motion and imports, thinking level, block list, notebook, permissions, language, updates and uninstall live in Settings. |
+| **Hide on hover** | <img src="assets/03-panel-hover-fold.png" width="400" alt="On hover, an × appears at the top left of the panel"> | Move the mouse over the panel and an × appears. Click it, or press the shortcut again, to hide the panel and turn the mic off. **The running task is not affected.** |
+| **Short reply** | <img src="assets/05-panel-reply-bubble.png" width="400" alt="A reply bubble below the panel: 19 乘 23 等于 437 (19 times 23 is 437)"> | The answer opens below the panel in one sentence. If there is nothing to answer, you just see Done for 2 seconds. |
+| **Menu** | Click the menu bar icon or right-click Bluebell | Show panel / Hide panel, Quick actions, Guide mode (it points, you click), Stop this task, Continue, Update now (when there is a new version), Switch to the minimal bar / Bring back Bluebell, Settings…, Restart background service and Quit Deepfall. Everything else is in Settings. |
 
 ## More than a wrapper
 
-Anyone can wire a model to screenshots and a mouse. The hard part is making DeepSeek Flash click accurately, move fast and stay out of your way. Deepfall does that with these pieces:
+Anyone can wire a model to screenshots and a mouse. The hard part is making it click accurately, move fast and stay out of your way. Deepfall does that with these pieces:
 
-**1. Apple's own vision labels the screen first**
-For every screenshot, the panel runs Apple's built-in text recognition on your Mac and turns clickable text and colour blocks into a table with pixel coordinates for Flash. Flash does not have to guess positions, so custom-drawn interfaces and web canvases without standard controls can be clicked accurately too. The scan has a time limit. If it times out or fails, the task simply goes on with the original image.
+**1. Your Mac labels the screen first**
+For every screenshot, Apple's built-in text recognition runs on your Mac and turns clickable text and color blocks into a table with pixel coordinates. The model does not have to guess positions, so custom-drawn interfaces and web canvases can be clicked accurately too. If the scan times out or fails, the task goes on with the original image.
 
-**2. Speed: work in the background and finish in one pass**
-Clicks and typing go to controls by their IDs in the background whenever possible, without pulling apps to the front. The blue border and pointer animation are on by default so you can see where it clicks; switch them off in Settings › Experience for a little more speed. A set of actions on one screen runs as one program and is checked once at the end. Plain calculations and app launches take a local shortcut that skips the model. The session warms up in the background as soon as you open the panel.
+**2. It works in the background and finishes in one pass**
+Clicks and typing go straight to the controls in the background whenever possible, without pulling apps to the front. A set of actions on one screen runs as one program and is checked once at the end. The session warms up as soon as you open the panel. The blue border and moving pointer show you where it clicks; switch them off in Settings › Experience for a little more speed.
 
 **3. Its own process, separate from your everyday DSH**
-Deepfall runs its own headless [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) background service, with its own process, data folder and plugin list, kept running by macOS. It loads only the official parts computer use needs. It loads none of the plugins, global hooks, rule files, skills or patches from your everyday DSH, and it does not read AGENTS.md files in your projects. Nothing you do there affects it, and it never touches your files there.
+Deepfall runs on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH), as a background service with its own process, data folder and plugin list. If you also use DSH yourself, nothing you do there affects Deepfall, and Deepfall never touches your files there. It loads only the official parts computer use needs, and none of your plugins, global hooks, rule files, skills or patches. It does not read AGENTS.md files in your projects.
 
 **4. You touch its app, it stops**
-The panel uses the system's hardware idle timer to tell whether you are using the keyboard or mouse. That needs no Input Monitoring permission and never reads which keys you press. Using other apps does not interrupt it. When it sees a key press or click in the app it is operating, it stops before the next action and lets go of the keyboard and mouse. After 3 idle seconds it must reread the target window before going on. It never reuses old coordinates or replays input it has already sent.
+The panel uses the system's hardware idle timer to tell whether you are using the keyboard or mouse. That needs no Input Monitoring permission and never reads which keys you press. When you press a key or click in the app it is operating, it stops before the next action and lets go. After 3 idle seconds it rereads the window before going on. It never reuses old coordinates or replays input it has already sent.
 
 **5. Privacy and no local ports**
-The panel and the background process talk over a private pair of pipes. **No listening ports are opened.** Panel sessions live only in memory and are never written to session files. Voice is checked for speech on your Mac first. Only spoken segments are sent for transcription (to DeepSeek by default), and local recordings are deleted once transcribed. Local install paths are removed from error messages before they reach the model.
+The panel and the background process talk over a private pair of pipes. **No listening ports are opened.** Panel sessions live only in memory and are never written to session files. Voice is checked for speech on your computer first. Only spoken segments are sent for transcription (to DeepSeek by default), and local recordings are deleted once transcribed. Local install paths are removed from error messages before they reach the model.
 
 ## Install
 
-No administrator rights on either system, and no DSH, Homebrew or Node.js needed first. Every installer is on the same [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest):
+You need no administrator rights, and nothing else has to be installed first. Every installer is on the same [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest):
 
 | Your computer | Download | Size |
 | --- | --- | --- |
@@ -116,16 +110,20 @@ No administrator rights on either system, and no DSH, Homebrew or Node.js needed
 | Windows 10/11 (x64) | `Deepfall-Setup-win-x64.exe`, see [Windows](#windows) | about 22 MB |
 | Windows, without installing | portable `DeepfallApp-win-Portable.zip` | about 14 MB |
 
+In mainland China it installs without a proxy: it downloads from the official source or a public mirror, whichever is faster, and checks every file against a locked list.
+
 ### Option 1 (recommended, no terminal): download the `.dmg`
 
-1. Open the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest) and download the **`.dmg` installer** there (named `Deepfall-<version>.dmg`, about 12.4 MB, universal for Apple Silicon and Intel). It is signed with an Apple Developer ID and notarized by Apple, so Gatekeeper opens it without a warning.
+1. Open the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest) and download `Deepfall-<version>.dmg`. It is signed with an Apple Developer ID and notarized by Apple, so Gatekeeper opens it without a warning.
 2. Open the `.dmg`, drag `Deepfall` into Applications and double-click it.
-3. On a first install, follow the six-step onboarding. It installs the dedicated background service over the network (on a new Mac without DSH or Node.js too, in 1–5 minutes depending on your network, picking the faster source by itself in mainland China without a proxy, and without touching your everyday DSH), connects a model (DeepSeek by default), walks you through the permissions (with an optional one-click ask for the Desktop, Documents and Downloads folders), lets you pick the wake shortcut, offers the optional “Edit Office files in place” and ends with a test run. Upgrading from an earlier version only needs the new app opened once; see [Upgrading from an earlier version](#upgrading-from-an-earlier-version) below.
+3. Follow the setup. It installs the background service, which takes 1–5 minutes depending on your network, and connects a model with an invite code or your own key. Then it walks you through the permissions, lets you pick the shortcut, offers the optional “Edit Office files in place” and ends with a test run.
+
+Already have Deepfall? See [Upgrading from an earlier version](#upgrading-from-an-earlier-version).
 
 <p align="center">
-  <img src="assets/v014-onboarding-welcome.png" width="32%" alt="Onboarding Welcome step: the whale icon, Deepfall and three key points">
-  <img src="assets/v014-onboarding-permissions.png" width="32%" alt="Onboarding Permissions step: Accessibility and Screen Recording allowed with green lights, the microphone still to allow">
-  <img src="assets/v014-onboarding-wake.png" width="32%" alt="Onboarding Wake step: the current shortcut ⌥ Space shown large, five presets below and three tip cards">
+  <img src="assets/v014-onboarding-welcome.png" width="32%" alt="Setup, Welcome page: the whale icon, Deepfall and three key points">
+  <img src="assets/v014-onboarding-permissions.png" width="32%" alt="Setup, Permissions page: Accessibility and Screen Recording allowed with green lights, the microphone still to allow">
+  <img src="assets/v014-onboarding-wake.png" width="32%" alt="Setup, Wake page: the current shortcut ⌥ Space shown large, five presets below and three tip cards">
 </p>
 
 ### Option 2: command line
@@ -134,54 +132,58 @@ No administrator rights on either system, and no DSH, Homebrew or Node.js needed
 curl -fsSL https://github.com/kingcharleslzy-ai/deepfall/releases/latest/download/install.sh | DEEPFALL_LANG=en sh
 ```
 
-The installer checks the release package, installs a Node.js runtime used only by Deepfall if Node is missing, installs the dedicated DSH host (0.3.0-rc.4) and the plugin, then puts `Deepfall.app` in `~/Applications` and opens it. It needs access to GitHub, npm and DeepSeek, plus nodejs.org when Node is missing. `DEEPFALL_LANG=en` makes the installer speak English; without it, it speaks Chinese. Running the same command again reinstalls.
+The installer checks the release package and installs the dedicated DSH host (0.3.0-rc.4) and the plugin, plus a Node.js runtime used only by Deepfall if Node is missing. Then it puts `Deepfall.app` in `~/Applications` and opens it. It needs access to GitHub, npm and DeepSeek, plus nodejs.org when Node is missing. Without `DEEPFALL_LANG=en` it speaks Chinese. Running the same command again reinstalls.
 
 ### Windows
 
-Windows 10 and Windows 11 on 64-bit (x64) PCs. It installs for the current user, with no administrator rights and no Node.js or DSH to install first.
+For 64-bit (x64) PCs with Windows 10 or 11. It installs for the current user only.
 
-1. Open the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest) and download **`Deepfall-Setup-win-x64.exe`** (about 22 MB). If you would rather not install, the portable `DeepfallApp-win-Portable.zip` is about 14 MB: unzip it and run the `Deepfall.exe` inside.
-2. Double-click it. The installer is an open-source build without a commercial Windows code-signing certificate for now, so the first run may show “Windows protected your PC”: click **More info → Run anyway**.
-3. A Deepfall icon appears in the notification area and Bluebell on the desktop. Press <kbd>Alt</kbd> + <kbd>Space</kbd> or click Bluebell to talk or type. The tray icon and a right click on Bluebell open the same menu: Show or hide the panel, What am I up to?, Continue, Stop this task, Switch to the minimal bar, Settings…, Restart background service and Quit Deepfall.
+1. Open the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest) and download **`Deepfall-Setup-win-x64.exe`**. If you would rather not install, get the portable `DeepfallApp-win-Portable.zip`, unzip it and run the `Deepfall.exe` inside.
+2. Double-click it. The installer has no commercial Windows code-signing certificate for now, so the first run may show “Windows protected your PC”: click **More info → Run anyway**.
+3. A Deepfall icon appears in the notification area and Bluebell on the desktop. Press <kbd>Alt</kbd> + <kbd>Space</kbd> or click Bluebell to talk or type. Click the tray icon or right-click Bluebell for the menu.
 
-The first time it opens, it fetches about 173 MB over the network: the Node.js runtime and DeepSeek's official background engine, at the versions this release was tested with, usually in a few minutes. No proxy is needed in mainland China: it tries the official registry and a public mirror in China (npmmirror) for a few seconds each, downloads from the faster one, switches over if it stalls, and checks every file against the locked list. The Model page in Settings shows the progress and can cancel it; after a dropped connection, press **Retry** to carry on where it stopped. Saving your key meanwhile does not interrupt it. Both live in `%LOCALAPPDATA%\Deepfall\Runtime`. Upgrading Deepfall downloads nothing again while the engine stays the same; when the engine moves on, the new one is installed first and the old set is then removed by itself. Uninstalling Deepfall leaves that folder; delete it by hand (about 600 MB) if you no longer need it. The portable `DeepfallApp-win-Portable.zip` shares the same runtime and never adds itself to startup.
+The first time it opens, it downloads about 173 MB, usually in a few minutes: the Node.js runtime and DeepSeek's official background engine, at the versions this release was tested with. The Model page in Settings shows the progress and can cancel it. After a dropped connection, press **Retry** to carry on where it stopped. You can save your key meanwhile.
 
-How it differs from the Mac: there is no office document conversion engine (“Edit Office files in place” still installs in one click, and you can always work in WPS or Office through their windows), the command line is PowerShell, and keys are kept in Windows Credential Manager.
+Both live in `%LOCALAPPDATA%\Deepfall\Runtime`, and the portable build shares them. Upgrading Deepfall downloads nothing again while the engine stays the same; when the engine moves on, the new one is installed first and the old set is then removed by itself. Uninstalling Deepfall leaves that folder; delete it by hand (about 600 MB) if you no longer need it. The portable build never adds itself to startup.
+
+How it differs from the Mac: there is no office document conversion engine (“Edit Office files in place” still installs in one click, and Deepfall can always work in the windows of your office apps), the command line is PowerShell, and keys are kept in Windows Credential Manager.
+
+### Got an invite code?
+
+Official packages take an invite code, so you can try GPT without a key of your own. Enter it when you first open Deepfall, or later under Settings › Model. The trial comes with a set amount of credit and a daily time limit. During the trial, your screenshots, instructions and voice recordings go through Deepfall's relay on the way to OpenAI. The relay counts usage and doesn't keep any of it. Builds you compile yourself don't have this.
 
 ### Connect DeepSeek
 
-If your everyday DSH already has an official sign-in or key, reuse it with one click in the onboarding's Connect step or in the settings window's Model pane. Otherwise get an API key from the [DeepSeek Platform](https://platform.deepseek.com/api_keys) and paste it in. It is stored in your Mac's keychain only after it passes a check. The command-line installer also takes `--setup-key`:
+Get an API key from the [DeepSeek Platform](https://platform.deepseek.com/api_keys) and paste it in during setup or under Settings › Model. It is stored only after it passes a check, and only in the Mac keychain or Windows Credential Manager. If you already use DSH with an official sign-in or key, you can reuse that with one click in the same place. The command-line installer also takes `--setup-key`:
 
 ```sh
 curl -fsSL https://github.com/kingcharleslzy-ai/deepfall/releases/latest/download/install.sh | DEEPFALL_LANG=en sh -s -- --setup-key
 ```
 
-Deepfall is free and open source. Model usage may incur charges. Never paste a key into the panel's input box.
+Never paste a key into the panel's input box.
 
 ### Switch to GPT, Gemini or Kimi
 
-DeepSeek Flash is the default; if you are happy with it, there is nothing to do. To switch, choose a company under Settings › Model, paste its key and click **Check and save**. A new key takes effect once the background restarts: on the Mac click **Restart now**, on Windows it restarts by itself. You can keep a key for each and switch with one click from then on, without another restart. Switching starts a new conversation.
+Choose a company under Settings › Model, paste its key and click **Check and save**. A new key takes effect once the background restarts: on the Mac click **Restart now**, on Windows it restarts by itself. You can keep a key for each and switch with one click from then on, without another restart. Switching starts a new conversation.
 
-| Model | Where the key comes from | Who recognises speech |
+| Model | Where the key comes from | Who recognizes speech |
 | --- | --- | --- |
 | DeepSeek (default) | [DeepSeek Platform](https://platform.deepseek.com/api_keys), or your everyday DSH sign-in | DeepSeek |
 | GPT | [OpenAI Platform](https://platform.openai.com/api-keys). A ChatGPT subscription does not include a key; create one separately | GPT |
 | Gemini | [Google AI Studio](https://aistudio.google.com/apikey) | Gemini |
 | Kimi | The Kimi membership page. Keys from [mainland China](https://www.kimi.com/code/console) and [international](https://www.kimi.ai/code/console) accounts are not interchangeable | DeepSeek; without DeepSeek connected, you type |
 
-Screenshots and instructions go only to the company you picked, and an error never moves you to another one. Keys are kept only in the Mac keychain or Windows Credential Manager, and usage is billed to your own account. Web search is only there with DeepSeek; the other three open web pages directly.
-
-Official packages also take an invite code to try GPT without a key of your own. During the trial, your screenshots, instructions and voice recordings go through Deepfall's relay on the way to OpenAI. Builds you compile yourself don't have this.
+Screenshots and instructions go only to the company you picked, and an error never moves you to another one. Usage is billed to your own account. Web search is only there with DeepSeek; the other three open web pages directly.
 
 ### Permissions
 
-The onboarding's Permissions step takes you to grant **DSH Computer Use** Accessibility and Screen Recording, and each turns green once allowed. Where to find them differs between macOS versions, and the onboarding follows yours. **Deepfall** asks for the microphone separately. Typing works without it. You can check them any time in the settings window's Permissions pane.
+Setup takes you to System Settings to grant **DSH Computer Use** Accessibility and Screen Recording, and each turns green once allowed. DSH Computer Use is DeepSeek's official helper, which reads the screen and clicks for Deepfall. **Deepfall** asks for the microphone separately; typing works without it. You can check them any time under Settings › Permissions.
 
 ### Upgrading from an earlier version
 
 From 0.17.0 on, Deepfall installed from the `.dmg` updates itself: a new version asks you, and one click on **Install Update** does it.
 
-On 0.16.x or earlier there is no built-in updater, so upgrade by hand this once. Download the new `.dmg` from the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest), drag `Deepfall` into Applications to replace the old one, then **open the new app once**. It upgrades the background plugin to the same version by itself and keeps your DeepSeek account, custom folders, start-at-login switch and preferences, with no need to go through the onboarding again. A Deepfall from before the English interface stays in Chinese; see [Language](#language) to change it.
+On 0.16.x or earlier, upgrade by hand this once. Download the new `.dmg` from the [latest release page](https://github.com/kingcharleslzy-ai/deepfall/releases/latest), drag `Deepfall` into Applications to replace the old one, then **open the new app once**. It upgrades the background plugin by itself and keeps your DeepSeek account, custom folders, start-at-login switch and preferences. A Deepfall from before the English interface stays in Chinese; see [Language](#language) to change it.
 
 <details>
 <summary><strong>Manual install, building from source and other paths</strong></summary>
@@ -191,6 +193,7 @@ On 0.16.x or earlier there is no built-in updater, so upgrade by hand this once.
 - **Build from source**　You need an Xcode toolchain with a macOS 15.4 or newer SDK. In the source directory run `npm ci && npm run build && npm pack`, which writes `dsh-flash-control-<version>.tgz`, then `sh packaging/install.sh --tgz dsh-flash-control-<version>.tgz`. To build your own `.dmg`, run `sh packaging/build-dmg.sh`.
 - **English messages**　Put `DEEPFALL_LANG=en` in front of `sh` in any of these commands.
 - **Other paths**　`DEEPFALL_HOME`, `DEEPFALL_HOST`, `DAILY_DSH_HOME` and `DEEPFALL_NODE_DIR` override the data directory, the host directory, the everyday DSH directory and the directory that holds node.
+- **Download source**　Set `DEEPFALL_MIRROR=official` or `DEEPFALL_MIRROR=npmmirror` before opening to pick which one is tried first; the other still backs it up.
 
 </details>
 
@@ -198,44 +201,44 @@ On 0.16.x or earlier there is no built-in updater, so upgrade by hand this once.
 
 | You want to | Do this |
 | --- | --- |
-| Speak an instruction | Press <kbd>⌥</kbd> + <kbd>Space</kbd> and talk. About 1.5 seconds of silence ends the sentence. |
+| Speak an instruction | Press <kbd>⌥</kbd> + <kbd>Space</kbd> and talk. |
 | Type an instruction | Click the panel (or Bluebell), choose **Show panel** in the menu, or double-click Deepfall in Applications. |
-| Change your mind midway | Say or send another line. The task is not cancelled. Deepfall continues with the change. |
-| Step in yourself | Press a key or click in the app it is operating. Deepfall pauses, then rereads the window and continues after 3 idle seconds; after repeated handoffs it waits longer and, a few times in, waits for you to click Continue. Using other apps does not interrupt it. |
+| Change your mind midway | Say or send another line. The task is not canceled. |
+| Step in yourself | Press a key or click in the app it is operating. Deepfall pauses, then rereads the window and continues after 3 idle seconds. If you step in repeatedly it waits longer and, a few times in, waits for you to click Continue. |
 | Bring back a sent line | Press <kbd>↑</kbd> or <kbd>↓</kbd> in the input box. This covers the current conversation only and is cleared when a new one starts. |
-| Send a favourite in one go | Save it as a named quick action in Settings, then pick it from Quick actions in the menu, or type or say its name. |
-| Stop for good | Click **Stop** on the panel, or say “stop”, “cancel” or “never mind” and nothing else. “Stop the timer” is a new instruction, not a stop. <kbd>Esc</kbd> is not a stop key and will not end the task. |
-| Watch the code it writes | Click the small arrow on the panel to open the code strip; to open it every time, turn it on in Settings › Experience. |
-| Hide the panel and turn the mic off | Press the shortcut again, or click the × that appears at the top left on hover. Work continues. |
+| Send a favorite in one go | Save it as a named quick action in Settings, then pick it from Quick actions in the menu, or type or say its name. |
+| Stop for good | Click **Stop** on the panel, or say “stop”, “cancel” or “never mind” and nothing else. “Stop the timer” is a new instruction, not a stop. <kbd>Esc</kbd> will not end the task. |
+| Watch the code it writes | Click the small arrow on the panel. To open it every time, turn it on in Settings › Experience. |
+| Hide the panel and turn the mic off | Press the shortcut again, or click the × at the top left. Work continues. |
 | Turn the mic off but keep the panel | Click the microphone icon on the right of the panel. |
-| Start over with a clean context | **Restart background service** in the menu ends the conversation first; the first line after ten idle minutes also starts a new one. |
+| Start over with a clean context | Choose **Restart background service** in the menu. The first line after ten idle minutes also starts a new conversation. |
 | Change settings | **Settings…** in the menu (<kbd>⌘</kbd> + <kbd>,</kbd>). |
-| Check for a new version | The `.dmg` app checks on its own; you can also press Settings › About & uninstall › **Check for updates**. A new version asks you, and **Install Update** does the rest. Installs from the terminal or npm open the release page instead. |
+| Check for a new version | The `.dmg` app checks on its own; you can also press **Check for updates** under Settings › About & uninstall. Installs from the terminal or npm open the release page instead. |
 | Quit completely | **Quit Deepfall** in the menu. The background process quits too and is not restarted behind your back. |
 
 ### Language
 
 Deepfall speaks English and Chinese. A new install follows your system: Chinese when that is your first language in System Settings (or in Windows), English otherwise. One from before the English interface stays in Chinese after the upgrade until you change it. To choose yourself, open Settings and pick one in the **语言 / Language** row of the first page, General & wake (常规与唤醒 in Chinese). It switches at once, and a running task carries on.
 
-With the English interface, Deepfall answers in the language you speak to it: ask in German and it answers in German. With the Chinese one, it answers in Chinese. “Stop”, “open …” and, on the Mac, “remember …” work in English and in Chinese, whatever the interface is set to.
+With the English interface, ask in German and it answers in German. With the Chinese one, it answers in Chinese. “Stop”, “open …” and, on the Mac, “remember …” work in both languages, whatever the interface is set to.
 
 ### Custom wake shortcut
 
-The settings window's General & wake pane offers five presets: <kbd>⌥</kbd> Space (default), <kbd>⌃</kbd><kbd>⌥</kbd> Space, <kbd>⌘</kbd><kbd>⇧</kbd> Space, <kbd>⌃</kbd><kbd>⌘</kbd> Space and <kbd>⌥</kbd> D. Or click **Record a new shortcut…** and press your own combination (it must include ⌘, ⌃ or ⌥; <kbd>Esc</kbd> cancels). If another app already holds the new combination, the old shortcut stays. **Reset** puts the default back.
+Settings › General & wake offers five presets: <kbd>⌥</kbd> Space (default), <kbd>⌃</kbd><kbd>⌥</kbd> Space, <kbd>⌘</kbd><kbd>⇧</kbd> Space, <kbd>⌃</kbd><kbd>⌘</kbd> Space and <kbd>⌥</kbd> D. Or click **Record a new shortcut…** and press your own combination (it must include ⌘, ⌃ or ⌥; <kbd>Esc</kbd> cancels). If another app already holds the new combination, the old shortcut stays. **Reset** puts the default back.
 
 ### App block list
 
-For apps you want left alone, such as banking or chat, add them in the settings window's App block list pane. It applies at once, including to apps the current task already uses, and going around it through the command line is refused too. The list starts empty, is stored on your Mac and survives restarts. Deepfall never operates its own panel.
+Add apps you want left alone, such as banking or chat, under Settings › App block list. It applies at once, including to apps the current task already uses, and going around it through the command line is refused too. The list starts empty, is stored on your computer and survives restarts. Deepfall never operates its own panel.
 
 ### About voice
 
 - The mic is on only while the panel is open and shows Listening. Hiding the panel, clicking the microphone icon or locking the screen turns it off at once.
-- Speech is detected on your Mac first. Only spoken segments go to DeepSeek (or to GPT or Gemini when you picked one of them) for transcription, and the text is then handled exactly like typed input. One segment can last about two minutes.
+- Speech is detected on your computer first. Only spoken segments go to DeepSeek (or to GPT or Gemini when you picked one of them) for transcription; with an invite code they reach OpenAI through Deepfall's relay. The text is then handled exactly like typed input. One segment can last about two minutes.
 - Speaking during a task counts as a change of instruction. For a long task in a noisy room, hide the panel. The task keeps running.
 
 ### Background service and command line
 
-macOS (`launchd`) keeps Deepfall's background process, started through the signed `Deepfall` app: it starts at login and survives closing the terminal. It is not restarted after a crash. Starting at login can be switched in the General & wake pane. The command-line entry is `~/Library/Application Support/Deepfall/home/profiles/deepfall/node_modules/dsh-flash-control/bin/deepfall`:
+macOS (`launchd`) starts Deepfall's background process at login, through the signed `Deepfall` app, and it survives closing the terminal. It is not restarted after a crash. Starting at login can be switched under Settings › General & wake. The command-line entry is `~/Library/Application Support/Deepfall/home/profiles/deepfall/node_modules/dsh-flash-control/bin/deepfall`:
 
 | Command | What it does |
 | --- | --- |
@@ -246,54 +249,48 @@ macOS (`launchd`) keeps Deepfall's background process, started through the signe
 
 These answer in the language Deepfall is set to; put `DEEPFALL_LANG=en` or `DEEPFALL_LANG=zh` in front to pick the other.
 
-**Uninstall**　The easiest way is About & uninstall › **Uninstall everything…** in the settings window: it stops the background process, removes the login item, Deepfall's data and its own keychain item, and moves the app to the Trash. From the command line, run `deepfall uninstall --all`, then drag `Deepfall.app` to the Trash.
+**Uninstall**　The easiest way is Settings › About & uninstall › **Uninstall everything…**: it stops the background process, removes the login item, Deepfall's data and its own keychain item, and moves the app to the Trash. From the command line, run `deepfall uninstall --all`, then drag `Deepfall.app` to the Trash.
 
-**Batch edits to office files (optional)**　Click Install next to “Edit Office files in place” under Settings › Experience (Mac and Windows; it falls back to public mirrors in mainland China, downloads about 40 MB and can be removed any time). Flash then edits a named docx, xlsx or pptx directly in the file in one pass; without it, Deepfall works in the app window. It lives in its own office Python environment (`~/.local/share/deepfall/office-venv` on the Mac, `%LOCALAPPDATA%\Deepfall\office-venv` on Windows) and never touches the system Python. Set `DEEPFALL_OFFICE_PYTHON` to use another Python.
+**Batch edits to office files (optional)**　Click Install next to “Edit Office files in place” under Settings › Experience. It downloads about 40 MB and can be removed any time. Deepfall then edits a named docx, xlsx or pptx directly in the file in one pass; without it, Deepfall works in the app window. It lives in its own Python environment (`~/.local/share/deepfall/office-venv` on the Mac, `%LOCALAPPDATA%\Deepfall\office-venv` on Windows) and never touches the system Python. Set `DEEPFALL_OFFICE_PYTHON` to use another Python.
 
 ## Permissions and privacy
 
 - **One consent.** Once macOS grants Accessibility and Screen Recording, Deepfall may read and control any app without asking app by app. Put apps you want left alone on the block list.
-- **What goes to the model.** Your instructions, text from app controls and screenshots of target windows go only to the company you picked, DeepSeek by default. With voice, the recordings of spoken segments also go to the company that recognises them. Keep passwords and verification codes out of the panel.
+- **What goes to the model.** Your instructions, text from app controls and screenshots of target windows go only to the company you picked, DeepSeek by default. With voice, the recordings of spoken segments also go to the company that recognizes them. If you use an invite code, all of this goes through Deepfall's relay on the way to OpenAI. Keep passwords and verification codes out of the panel.
 - **What it will not do for you.** Passwords, verification codes, sign-ins and system permission prompts are yours alone. Deleting, paying, sending or installing happens only when your own words say so. It never force quits a desktop app you are using.
-- **Desktop, Downloads and Documents.** The first time it needs a file in one of these folders, macOS asks once on behalf of **Deepfall** and shows why. You can also click the optional Desktop, Documents and Downloads button on the onboarding permissions page to be asked for all three at once. After a refusal, the Permissions pane leads you to System Settings to turn it back on. It only reads the file you named or the folder you asked it to tidy, and never looks through other folders to test access.
+- **Desktop, Downloads and Documents.** The first time it needs a file in one of these folders, macOS asks once on behalf of **Deepfall** and shows why. Setup can also ask for all three at once, if you like. After a refusal, Settings › Permissions leads you to System Settings to turn it back on. It only reads the file you named or the folder you asked it to tidy, and never looks through other folders to test access.
 - **Calendar and Reminders.** The first time it creates a reminder or an event, macOS asks once for Reminders and once for Calendar, on behalf of the **Deepfall** panel. After a refusal it does not ask again; you can change it in System Settings at any time.
 - **Two touchpoints with your everyday DSH.** Sign-in: when you choose to reuse it, Deepfall reads the sign-in your everyday DSH has saved in order to reach DeepSeek. With its own API key stored, it uses only that. System permissions: Accessibility and Screen Recording are granted to the official DSH Computer Use helper. Beyond these, the two are unrelated.
 - **Update checks.** Only a signed version list is downloaded and nothing about you is sent. With **Check for updates automatically** off, it does not go online to check on its own.
-- **Diagnostics stay private.** **Copy diagnostics** in the settings window copies only the version, architecture and running state, with no keys, user names or file paths.
+- **Diagnostics stay private.** **Copy diagnostics** in Settings copies only the version, architecture and running state, with no keys, user names or file paths.
 
 > While Deepfall is working, do not run computer-use tasks in your everyday DSH at the same time. One Mac has one keyboard and mouse, and the two would interfere.
 
 ## FAQ
 
 **Does it cost anything?**
-Deepfall is free and open source. Model calls run on your own account or API key and may incur charges.
+Deepfall is free and open source. Model calls run on your own account or API key and may incur charges. With an invite code, they use the credit that comes with it.
 
 **Do I need DSH, Node.js or another plugin first?**
-No. Open the `.dmg` on a Mac or the installer on Windows, and the onboarding installs everything it needs, even on a brand-new computer.
+No. Setup installs everything it needs, even on a brand-new computer.
 
-**The first install is very slow (for example in mainland China).**
-The first install downloads the background service, which takes 1–5 minutes depending on your network. On the Mac and on Windows it first tries the official sources and the public npmmirror mirror for a few seconds each, downloads from the faster one and switches to the other if it stalls, with no proxy and no `~/.npmrc` change needed. Every package is checked against the locked list, so it is byte for byte what the official registry serves. To pick which source goes first, set `DEEPFALL_MIRROR=npmmirror` or `DEEPFALL_MIRROR=official` before opening; the other still backs it up. A background service that is already installed is kept on the next open with nothing downloaded, and if a new one does not install completely, the old one keeps working.
-
-**Will it clash with the plugins or patches in my everyday DSH?**
-No. It is a different process with a different data folder, and it loads none of your plugins, hooks or patches.
+**The first install is very slow.**
+It downloads the background service, which takes 1–5 minutes depending on your network. If one download source stalls, it switches to another by itself. A background service that is already installed is kept on the next open with nothing downloaded, and if a new one does not install completely, the old one keeps working.
 
 **Is it always listening?**
-No. The mic is on only while the panel is open and shows Listening. Hide the panel and it is off. Non-speech audio is dropped on your Mac and never uploaded.
+No. The mic is on only while the panel is open and shows Listening. Non-speech audio is dropped on your computer and never uploaded.
 
 **Why does it stop the moment I touch the keyboard or mouse?**
-That is the yield: when you press a key or click in the app it is operating, it will not fight you. After 3 idle seconds it rereads the window and continues. Using other apps does not interrupt it. While the app it is operating is in front, pressing the shortcut to hide the panel is a key press too, so it pauses briefly and then carries on. Click **Stop** to stop for good.
+You pressed a key or clicked in the app it is operating, so it lets you have it, and continues after 3 idle seconds. Pressing the shortcut to hide the panel while that app is in front counts too, so it pauses briefly and then carries on.
 
 **Why did my task end after the screen locked or went to sleep?**
 Deepfall stops and turns the mic off when the screen locks or sleeps, and does not resume by itself after you unlock. Give the instruction again. Keep the display awake for long tasks.
 
 **The shortcut clashes with another app.**
-Pick another preset in the General & wake pane, or record your own.
+Pick another preset under Settings › General & wake, or record your own.
 
 **macOS asks for the microphone again after an upgrade.**
 From 0.14.0 the app in the `.dmg` is signed with a Developer ID and notarized by Apple. When upgrading from an earlier, locally signed version, macOS may ask once more. Allow it when asked.
-
-**Is there an English interface?**
-Yes. A new install on a computer that isn't set to Chinese is in English from the first page. If yours is in Chinese, see [Language](#language).
 
 **Upgrading from the web plugin (0.8.4 or earlier)?**
 End the conversation, quit DSH Web and run `dsh plugin --profile web remove dsh-flash-control` to remove the old plugin, then follow the steps above. The block list is not carried over, so add your apps again.
