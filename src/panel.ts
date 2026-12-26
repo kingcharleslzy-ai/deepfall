@@ -157,7 +157,11 @@ export function installPanel(ctx: Context, receive: (message: Message) => Promis
     return app
   }
   let child: ReturnType<typeof start> | undefined
-  function send(message: object) {
+  // An error while the last status was still connecting carries the same mark, so the panel goes back to rest.
+  let connecting = false
+  function send(message: { type: string, connecting?: boolean, [field: string]: unknown }) {
+    if (message.type === 'status') connecting = !!message.connecting
+    else if (message.type === 'error' && connecting) message = { ...message, connecting }
     if (child?.stdin.writable) child.stdin.write(JSON.stringify(message) + '\n')
   }
   // Scan a screenshot in the resident helper, whose text models are already
@@ -174,7 +178,7 @@ export function installPanel(ctx: Context, receive: (message: Message) => Promis
     return ask({ type: 'scan', path }, timeoutMs, signal)
   }
   // One numbered request to the helper; a timeout or stop resolves undefined at once.
-  function ask(message: object, timeoutMs: number, signal?: AbortSignal): Promise<string | undefined> {
+  function ask(message: { type: string, [field: string]: unknown }, timeoutMs: number, signal?: AbortSignal): Promise<string | undefined> {
     const id = randomUUID()
     return new Promise(resolve => {
       const done = (text?: string) => {

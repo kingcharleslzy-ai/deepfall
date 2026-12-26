@@ -338,8 +338,9 @@ let whaleBlue = Color(nsColor: brand), onBrand = Color(nsColor: tone(.black, .wh
 struct OnboardingView: View {
     @ObservedObject var flow: Onboarding
     @ObservedObject var setup: Setup
-    // The optional folder row: nil until clicked, then 授权中… and the tally. Never asked unless clicked.
-    @State private var folders: String?
+    // The optional folder row: how many of the three were granted, nil until clicked. Never asked unless clicked.
+    @State private var folders: Int?
+    @State private var granting = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -520,10 +521,10 @@ struct OnboardingView: View {
                 Image(systemName: "folder").font(.title2).foregroundStyle(Color.secondary).frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("桌面、文稿、下载文件夹（可选）").font(.headline)
-                    Text(folders.map { $0 == "授权中…" ? "系统会依次问三次，点允许就行。" : $0 } ?? "不点也能直接用，以后第一次用到时系统会各问一次。").font(.callout).foregroundStyle(.secondary)
+                    Text(granting ? "系统会依次问三次，点允许就行。" : folders.map { $0 == 3 ? "已授权 3/3" : "已授权 \($0)/3，未授的以后用到时系统会再问" } ?? "不点也能直接用，以后第一次用到时系统会各问一次。").font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(folders == "授权中…" ? "授权中…" : "顺手一次授权") { grantFolders() }.buttonStyle(.bordered).disabled(folders == "授权中…")
+                Button(granting ? "授权中…" : "顺手一次授权") { grantFolders() }.buttonStyle(.bordered).disabled(granting)
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 12).fill(Color.secondary.opacity(0.05)))
@@ -533,11 +534,11 @@ struct OnboardingView: View {
 
     // One read-only listing of each folder, off the main thread: the system asks once per folder, in turn.
     func grantFolders() {
-        folders = "授权中…"
+        granting = true
         DispatchQueue.global(qos: .userInitiated).async {
             let home = FileManager.default.homeDirectoryForCurrentUser
             let n = ["Desktop", "Documents", "Downloads"].filter { (try? FileManager.default.contentsOfDirectory(atPath: home.appendingPathComponent($0).path)) != nil }.count
-            DispatchQueue.main.async { folders = n == 3 ? "已授权 3/3" : "已授权 \(n)/3，未授的以后用到时系统会再问" }
+            DispatchQueue.main.async { (folders, granting) = (n, false) }
         }
     }
 

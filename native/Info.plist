@@ -9,7 +9,7 @@
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>2200</string>
 <key>CFBundleShortVersionString</key><string>0.22.0</string>
-<key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>15.4</string>
 <key>SUFeedURL</key><string>https://github.com/kingcharleslzy-ai/deepfall/releases/latest/download/appcast.xml</string>
@@ -22,11 +22,11 @@
 <key>SURequireFeedBundleIdentifier</key><true/>
 <key>SUAllowsPackageUpdates</key><false/>
 <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
-<key>NSMicrophoneUsageDescription</key><string>唤醒语音后持续收音，停顿时将语音交给你选的那家模型识别（Kimi 用 DeepSeek 的）并自动执行。收起悬浮窗即关麦。</string>
-<key>NSRemindersFullAccessUsageDescription</key><string>你让 Deepfall 添加提醒事项时，直接写入“提醒事项”，不必打开应用逐项点选。</string>
-<key>NSCalendarsFullAccessUsageDescription</key><string>你让 Deepfall 添加日程时，直接写入“日历”，不必打开应用逐项点选。</string>
-<key>NSDesktopFolderUsageDescription</key><string>仅在你明确要求读取、修改或整理“桌面”上的文件时访问。</string>
-<key>NSDownloadsFolderUsageDescription</key><string>仅在你明确要求读取、修改或整理“下载”里的文件时访问。</string>
-<key>NSDocumentsFolderUsageDescription</key><string>仅在你明确要求读取、修改或整理“文稿”里的文件时访问。</string>
+<key>NSMicrophoneUsageDescription</key><string>Once you turn voice on, it keeps listening. Each time you pause, what you said goes to the AI company you picked (DeepSeek handles it for Kimi), and Deepfall acts on it. Close the panel and the mic is off.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>When you ask Deepfall to add a reminder, it goes straight into Reminders without clicking through the app.</string>
+<key>NSCalendarsFullAccessUsageDescription</key><string>When you ask Deepfall to add an event, it goes straight into Calendar without clicking through the app.</string>
+<key>NSDesktopFolderUsageDescription</key><string>Used only when you ask Deepfall to read, change or tidy up files on your Desktop.</string>
+<key>NSDownloadsFolderUsageDescription</key><string>Used only when you ask Deepfall to read, change or tidy up files in Downloads.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Used only when you ask Deepfall to read, change or tidy up files in Documents.</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

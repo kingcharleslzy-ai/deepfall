@@ -187,6 +187,7 @@ final class Mascot {
     // Its edges, the bar beside it, its head and a rub all go by the size it has; the pull to an edge grows with it.
     var zoom: CGFloat = 1 { didSet { if zoom != oldValue, skin != nil { fit(); moved() } } }
 
+    func name() { view.setAccessibilityLabel(tr("Deepfall 桌宠，点一下输入指令")) }
     init(_ dir: URL) {
         self.dir = dir
         win.level = .floating
@@ -205,7 +206,7 @@ final class Mascot {
         view.layer?.addSublayer(pic)
         view.setAccessibilityElement(true)
         view.setAccessibilityRole(.button)
-        view.setAccessibilityLabel("Deepfall 桌宠，点一下输入指令")
+        name()
         view.click = { [weak self] in self?.poke(hard: true); self?.clicked() }
         // Picked up, its legs kick until it is put down.
         view.drag = { [weak self] in

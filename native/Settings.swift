@@ -72,6 +72,13 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         app.render()
     }
     func changed() { objectWillChange.send() }
+    // Outcomes said in the language before this one; what is under way keeps its line.
+    func forget() {
+        if !checking { update = "" }
+        if officeJob == nil { officeNote = "" }
+        (actNote, skinNote) = ("", "")
+        if app.memoSaving == nil { memoNote = "" }
+    }
 
     static func output(_ path: String, _ args: [String]) -> String {
         let p = Process(), out = Pipe()
@@ -188,15 +195,17 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
 
     // Only on the button: GitHub's latest-release redirect names the tag; nothing is downloaded.
     @Published var update = ""
+    @Published var checking = false
     @Published var release: URL?
     func checkUpdate() {
-        update = "正在检查…"
+        (update, checking) = ("正在检查…", true)
         release = nil
         var request = URLRequest(url: URL(string: "https://github.com/kingcharleslzy-ai/deepfall/releases/latest")!, timeoutInterval: 12)
         request.httpMethod = "HEAD"
         URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] _, response, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.checking = false
                 guard (response as? HTTPURLResponse)?.statusCode == 200, let url = response?.url, let tag = Settings.tag(url) else {
                     self.update = "暂时无法检查更新，请稍后再试"; return
                 }
@@ -221,11 +230,11 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         }
         return false
     }
-    // The first three are processes; the last is a setting.
-    var rows: [(String, Bool, String)] {
-        [("后台宿主", !host.isEmpty, "运行中"), ("悬浮小窗", true, "运行中"), ("电脑操作辅助程序", helper, "运行中"), ("登录时自动启动", login, "已开启")]
+    // Three processes, and one setting, which is on or off rather than running.
+    var rows: [(name: String, on: Bool, setting: Bool)] {
+        [("后台宿主", !host.isEmpty, false), ("悬浮小窗", true, false), ("电脑操作辅助程序", helper, false), ("登录时自动启动", login, true)]
     }
-    static func state(_ row: (String, Bool, String)) -> String { row.1 ? row.2 : row.2 == "已开启" ? "已关闭" : "未运行" }
+    static func state(_ row: (name: String, on: Bool, setting: Bool)) -> String { row.setting ? row.on ? "已开启" : "已关闭" : row.on ? "运行中" : "未运行" }
     // Versions, architecture and on/off states only: no key, user name or path.
     var diagnostics: String {
         var arch = "x86_64"
@@ -234,7 +243,7 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
         #endif
         let os = ProcessInfo.processInfo.operatingSystemVersion
         return (["Deepfall \(version)（\(arch)）", "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"]
-            + rows.map { "\($0.0)：\(Settings.state($0))" }
+            + rows.map { "\($0.name)：\(Settings.state($0))" }
             + ["电脑操作组件：\(host["cua"] as? Bool == true ? "已就绪" : "未就绪")", "模型：\(setup.model(setup.vendor) ?? (setup.models == nil ? "DeepSeek" : "未连接"))", "DeepSeek 账号来源：\(source)",
                "辅助功能：\(setup.accessibility ? "已允许" : "未允许")", "屏幕录制：\(setup.screenRecording ? "已允许" : "未允许")",
                "麦克风：\(setup.microphone == .authorized ? "已允许" : "未允许")"]).joined(separator: "\n")
@@ -339,6 +348,12 @@ struct SettingsView: View {
             toggle("登录时自动启动", "关闭后本次照常运行，下次登录不再自动启动后台", Binding(get: { model.login }, set: { model.setLogin($0) }))
             LabeledContent("新手引导") {
                 Button("重新运行新手引导…") { model.window.close(); model.app.onboarding.show(from: .welcome) }
+            }
+            // The same words in either language, so a wrong pick can be found again.
+            Picker("语言 / Language", selection: Binding(get: { Lang.choice }, set: { model.app.setLang($0) })) {
+                Text("跟随系统 / Follow system").tag(Lang.Choice.system)
+                Text("中文").tag(Lang.Choice.zh)
+                Text("English").tag(Lang.Choice.en)
             }
         }
     }
@@ -582,7 +597,7 @@ struct SettingsView: View {
             caption(model.update.isEmpty ? "只在点按钮时查询 GitHub 发布页，不自动联网。" : model.update)
             Spacer()
             if let url = model.release { Button("前往下载新版") { NSWorkspace.shared.open(url) }.buttonStyle(.borderedProminent).tint(whaleBlue) }
-            Button("检查更新") { model.checkUpdate() }.disabled(model.update == "正在检查…")
+            Button("检查更新") { model.checkUpdate() }.disabled(model.checking)
         }
     }
 
@@ -592,8 +607,8 @@ struct SettingsView: View {
             if let plugin = model.stalePlugin {
                 Label("后台插件版本（\(plugin)）与小窗不一致，请退出后重新打开 Deepfall 完成升级", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             }
-            ForEach(model.rows, id: \.0) { row in
-                LabeledContent(row.0) { HStack(spacing: 6) { dot(row.1); Text(Settings.state(row)).foregroundStyle(.secondary) } }
+            ForEach(model.rows, id: \.name) { row in
+                LabeledContent(row.name) { HStack(spacing: 6) { dot(row.on); Text(Settings.state(row)).foregroundStyle(.secondary) } }
             }
             HStack {
                 Spacer()

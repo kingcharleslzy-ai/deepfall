@@ -61,6 +61,6 @@
     "prepack": "node packaging/pypdf.mjs",
     "build": "rm -rf lib && npm run panel --silent && esbuild src/index.ts --platform=node --target=node24 --bundle --format=esm --outfile=lib/index.js",
     "build:win": "esbuild src/index.ts --platform=node --target=node24 --bundle --format=esm --outfile=lib/index.js",
-    "panel": "b=lib/panel-bundle/Contents && mkdir -p $b/MacOS $b/Resources && cp native/Whale.svg native/AppIcon.icns $b/Resources/ && cp native/Info.plist $b/ && sh packaging/compile-panel.sh $b/MacOS/Deepfall && codesign --force ${DEEPFALL_SIGN_IDENTITY:+--options runtime --timestamp --entitlements native/Deepfall.entitlements} --sign \"${DEEPFALL_SIGN_IDENTITY:--}\" lib/panel-bundle"
+    "panel": "b=lib/panel-bundle/Contents && mkdir -p $b/MacOS $b/Resources && cp -R native/Whale.svg native/AppIcon.icns native/*.lproj $b/Resources/ && cp -R native/zh-Hans.lproj $b/Resources/zh-Hant.lproj && cp native/Info.plist $b/ && sh packaging/compile-panel.sh $b/MacOS/Deepfall && codesign --force ${DEEPFALL_SIGN_IDENTITY:+--options runtime --timestamp --entitlements native/Deepfall.entitlements} --sign \"${DEEPFALL_SIGN_IDENTITY:--}\" lib/panel-bundle"
   }
 }

@@ -25,6 +25,7 @@ import { nativeControl, probeFrame } from './frame.ts'
 import { expLog, installExpLog } from './exp-log.ts'
 import { hear, installVoices } from './voice.ts'
 import { teachRules } from './teach.ts'
+import { lang, setLang, settle, tongue, tr } from './lang.ts'
 import { win, winGuidance, winOfficeGuidance } from './win.ts'
 
 export const name = 'flash-control'
@@ -67,6 +68,13 @@ const guidance = (office: boolean) => [
   '用户叫停或拒绝授权后不重试、不自己恢复，不重放已执行的输入。中途改口是改要求、接着做完；改界面里自己刚写的行：⌘↓ 到文末，按已知字数 Backspace 删掉，打出改好的整行再 ⌘S，不逐字选、不按 ⌘H。',
   '收尾逐条对照原话核实亲手做出的结果，不抄屏上旧值（如数值、停留的页面、文件已保存；不列桌面、文稿、下载等目录，dfDialog 已报告保存时不再另查文件），关掉自己弹出的对话框。结果就在窗口里的纯操作任务，只回复“已完成”；用户要你读回、查询或回答，或没做成、要用户处理时，才写具体内容：像朋友顺口说一两句大白话，不带任何 Markdown 符号、代码和术语；没做成就直说卡在哪、要用户做什么。',
 ].join('\n')
+
+// Under an English panel only what the rules say about the user's own language changes, on both systems and when teaching.
+const spoken = [
+  ['每步的 description 显示给用户，一律用中文写，如“查看资料目录”。', '每步的 description 和你的回复都显示给用户，一律用用户说话的语言写，拿不准用英文，如“Check the folder”。'],
+  ['只回复“已完成”', '只回复“Done”'],
+  ['后面像朋友顺口说的大白话', '后面用用户说话的语言（拿不准用英文），像朋友顺口说的大白话'],
+] as const
 
 // Reminders and calendar events through the signed panel app, which holds the EventKit grant.
 const scheduleTool = (write: (item: object, signal: AbortSignal) => Promise<string | undefined>): ToolDefinition => ({
@@ -137,7 +145,7 @@ export function apply(ctx: Context) {
     if (session?.agent !== agent) return
     if (view.phase === 'ready') lastDoneAt = Date.now()
     if (reply === undefined || view.phase !== 'active') {
-      panel.send({ type:'status', phase:view.phase, yieldId:view.yieldId, yields:view.yields, target:view.target, next:view.next, detail:notices.get(agent) ?? (reply ? '就绪' : view.detail) })
+      panel.send({ type:'status', phase:view.phase, yieldId:view.yieldId, yields:view.yields, target:view.target, next:view.next, detail:notices.get(agent) ?? (reply ? tr('就绪') : view.detail) })
     }
     if (view.phase === 'blocked' || (view.phase === 'paused' && !view.detail.startsWith('已暂停'))) panel.send({type:'error',text:view.detail})
     // The model's bare receipt for a plain operation: the bar says so, no bubble.
@@ -222,7 +230,7 @@ export function apply(ctx: Context) {
     if (state.platform !== 'darwin') return { enabled: true as const, accessibility: true, screenRecording: state.captureAvailable }
     if (permission === 'next') permission = state.accessibility ? 'screenRecording' : 'accessibility'
     const result = (permission === 'accessibility' || permission === 'screenRecording') && !state[permission]
-      ? await cua.requestPermission(permission, 'zh-CN') : state
+      ? await cua.requestPermission(permission, lang() === 'en' ? 'en' : 'zh-CN') : state
     if (result.platform !== 'darwin') throw Error('当前版本只支持 Mac。')
     return { enabled: true as const, accessibility: result.accessibility, screenRecording: result.screenRecording }
   }
@@ -231,9 +239,10 @@ export function apply(ctx: Context) {
   const rules = win ? office ? winOfficeGuidance : winGuidance : guidance(office)
   // A vendor without web_search loses the two clauses that teach it, the same ones on both systems.
   const searchless = rules.replace('在一次 web_search 里传 2～3 个互补查询，', '').replace('2 次搜索、', '')
+  const told = (text: string) => tongue() === 'en' ? spoken.reduce((all, [zh, en]) => all.replace(zh, en), text) : text
   ctx.systemPrompt.section({
     name: 'flash-control:desktop', order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE') + 1,
-    text: ({ agent }) => agent && enabled(agent) ? teach && session?.agent === agent ? teachRules : vendor?.search === false ? searchless : rules : '',
+    text: ({ agent }) => agent && enabled(agent) ? told(teach && session?.agent === agent ? teachRules : vendor?.search === false ? searchless : rules) : '',
   })
   // Every shell the model runs inherits the host's environment: importing dfoffice leaves no __pycache__ in the plugin.
   if (office) process.env.PYTHONDONTWRITEBYTECODE = '1'
@@ -309,6 +318,7 @@ export function apply(ctx: Context) {
     memoDirty = false
     listAt = blocklist.list()
     teach = mode
+    settle()
     vendor = await inUse()
     const handle = await openPanelSession(ctx, win ? [] : [scheduleTool(panel.schedule), wallpaperTool(panel.wallpaper)], mode, vendor?.search)
     session = handle
@@ -383,9 +393,16 @@ export function apply(ctx: Context) {
       } finally { if (session?.agent === agent) panel.send({ type:'status', ...controller.status(agent) }) }
       return
     }
+    if (action === 'lang') {
+      const was = lang(), agent = session?.agent, view = agent && controller.status(agent)
+      setLang(text)
+      // At rest the bar's own line is said again; a task goes on as it began.
+      if (was !== lang() && (!view || view.phase === 'ready')) panel.send({ type:'status', ...view ?? { phase:'off' }, detail:tr(view ? '就绪' : '随时开始') })
+      return pushState()
+    }
     if (action === 'ready') {
       const agent = session?.agent
-      panel.send({type:'status', ...(agent ? controller.status(agent) : {phase:'off', detail:'随时开始'})})
+      panel.send({type:'status', ...(agent ? controller.status(agent) : {phase:'off', detail:tr('随时开始')})})
       panel.send({type:'blocklist', apps:blocklist.list()})
       panel.send({type:'memo', items:memo.list()})
       animations()
@@ -507,7 +524,7 @@ export function apply(ctx: Context) {
     if (action === 'submit' && !stop && !changed) return panel.send({ type:'unsent', text })
     const revision = ++epoch
     // Nothing to stop: the panel's sent line is answered with the idle state.
-    const stopped = () => panel.send({type:'status', phase:'off', detail:'随时开始', stopped:true})
+    const stopped = () => panel.send({type:'status', phase:'off', detail:tr('随时开始'), stopped:true})
     // Overtaken before it reached a session: by a newer line or a stop it is dropped, by a change of model it goes back.
     const seen = changes, late = () => { if (seen !== changes && action === 'submit' && !stop) panel.send({ type:'unsent', text }) }
     if (stop && !opening && !session) return stopped()
@@ -527,11 +544,11 @@ export function apply(ctx: Context) {
       asked = n
     }
     if (action === 'submit' || stop) panel.send({type:'reply',text:''})
-    // The panel knows this line by its first word and its last mark; no other status may look like it.
+    // An error right after this line means the model was never reached; see send in panel.ts.
     if (!opening && !session) {
-      const name = (await inUse())?.name ?? '模型'
+      const model = (await inUse())?.name ?? tr('模型')
       if (revision !== epoch) return late()
-      panel.send({type:'status',phase:'active',detail:`连接 ${name}…`,next:true})
+      panel.send({type:'status',phase:'active',detail:tr('连接 {model}…', { model }),next:true,connecting:true})
     }
     const agent = await activeAgent(mode === 'teach')
     if (revision !== epoch) return late()
@@ -546,7 +563,7 @@ export function apply(ctx: Context) {
   }
   let watching: ReturnType<typeof setInterval> | undefined
   let framing: Promise<void> | undefined
-  const stale = () => !opening && !!session && (memoDirty || blocklist.list() !== listAt || !!lastDoneAt && Date.now() - lastDoneAt > 10 * 60_000)
+  const stale = () => !opening && !!session && (memoDirty || tongue() !== lang() || blocklist.list() !== listAt || !!lastDoneAt && Date.now() - lastDoneAt > 10 * 60_000)
     && controller.status(session.agent).phase === 'ready'
   // Whose recognizer hears the user: the vendor in use, or DeepSeek's where the table says so; none without that one's key.
   const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor

@@ -20,6 +20,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { ToolExecutionToken, ToolRunContext, ToolStep } from '@deepseek-ai/dsh-tools'
 import { appNames, discover, helpers, dropHelpers, named, program, type Front } from './desktop.ts'
 import { instant, knownId, tentative, type Instant } from './instant.ts'
+import { tongue } from './lang.ts'
 import { complaint, faultOf, vendorOf, vendors } from './model.ts'
 import { refusal, type Blocklist, type Known } from './blocklist.ts'
 import { expLog, expOn } from './exp-log.ts'
@@ -206,11 +207,11 @@ const scanHeader = (w: number, h: number) => `本图 ${w}×${h} 像素坐标，�
 const hostPath = /file:\/\/[^\s()'"`]+|\/[^\s()'"`]*?(?:node_modules|\bdsh(?:-[a-z0-9-]+)?)\b[^\s()'"`]*/g
 const hostFrame = /^\s*at\s.*(?:\[host\]|node:internal)[^\n]*\n?/gm
 // A plain operation whose result is in the window answers with exactly this
-// word; the panel then shows no bubble. Any other text is shown in full.
-const receipt = '已完成'
-const bare = (text: string) => text.replace(/[\s\p{P}]/gu, '')
-export const silent = (text: string) => bare(text) === receipt
-export const maybeSilent = (text: string) => receipt.startsWith(bare(text))
+// word, or its English in an English session; the panel then shows no bubble. Any other text is shown in full.
+const receipts = () => tongue() === 'en' ? ['已完成', 'done'] : ['已完成']
+const bare = (text: string) => text.replace(/[\s\p{P}]/gu, '').toLowerCase()
+export const silent = (text: string) => receipts().includes(bare(text))
+export const maybeSilent = (text: string) => receipts().some(word => word.startsWith(bare(text)))
 const unconfirmed = '最后一步我没确认上，你瞄一眼窗口。'
 const scrubHost = (text: string) => text.replace(hostPath, '[host]').replace(hostFrame, '')
 // The panel's live drawer: a one-line heartbeat and the code or steps behind it, never a model call.

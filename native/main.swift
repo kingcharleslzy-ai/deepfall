@@ -9,6 +9,7 @@ import SoundAnalysis
 
 // The login item's host parent, before any other top-level code or NSApplication (see Host.swift).
 if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "--host" { Host.run(Array(CommandLine.arguments.dropFirst(2))) }
+Lang.settle()
 
 // A nonactivating panel borrows keyboard focus only for explicit text entry.
 final class Panel: NSPanel {
@@ -373,7 +374,10 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     var steps = 0, started: Date?, ticker: Timer?
     var traceOn = UserDefaults.standard.bool(forKey: "trace.open") { didSet { settings.changed() } }
     var phase = "ready", detail = "", reply = ""
-    var shortcut = "" { didSet { onboarding.setup.hotkey = shortcut } }
+    // Kept and saved with 空格 and 键 in it; shown with their English in the other language.
+    var keys = "" { didSet { onboarding.setup.hotkey = shortcut } }
+    var shortcut: String { keyName(keys) }
+    func keyName(_ label: String) -> String { ["空格": tr("空格"), "键": tr("键")].reduce(label) { $0.replacingOccurrences(of: $1.key, with: $1.value) } }
     var blocked = [[String: String]]() { didSet { settings.changed() } }
     // Waking from collapsed picks the screen under the pointer; the panel stays on it while shown.
     var hidden = true { didSet { if oldValue && !hidden { home = pointerDisplay() } } }
@@ -390,7 +394,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     var handler: EventHandlerRef?
     var combo: (key: UInt32, mods: UInt32)?
     var recorder: Any?, recordFrom: NSRunningApplication?
-    var notice = "", hint: Timer?
+    // `told` counts the lines said, so what takes one down knows it is still that line without reading it.
+    var notice = "", hint: Timer?, told = 0, heard: Int?
     var speech = false, keyHeld = false, awaitingPermission = false
     var voice: Voice?
     var queue = [Data](), pending: String?
@@ -449,6 +454,40 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         try? FileHandle.standardOutput.write(contentsOf: data)
     }
 
+    // The buttons' own words, whether they show as a title, for a change of language.
+    var words = [(button: NSButton, key: String, titled: Bool)]()
+    func setLang(_ to: Lang.Choice) {
+        let was = Lang.english
+        Lang.choose(to)
+        settings.changed()
+        guard Lang.english != was else { return }
+        tell()
+        for w in words {
+            w.button.toolTip = tr(w.key)
+            w.button.setAccessibilityLabel(tr(w.key))
+            if w.titled { w.button.title = tr(w.key) }
+        }
+        name()
+        Setup.installMainMenu()
+        settings.window.title = tr("Deepfall 设置")
+        settings.forget()
+        onboarding.objectWillChange.send()
+        paint()
+        render()
+    }
+    // What the host writes for the user comes in this language from here on.
+    func tell() { emit("lang", text: Lang.english ? "en" : "zh") }
+    // Everything else named once: the shortcut in the tray's tip and on the cards, the box and the pet.
+    func name() {
+        let setup = onboarding.setup
+        setup.hotkey = shortcut
+        setup.hotkeys = presets.map { keyName($0.label) }
+        tray.button?.toolTip = yieldId == nil ? "Deepfall  " + shortcut : idleLabel
+        input.setAccessibilityLabel(tr("输入电脑操作指令"))
+        input.needsDisplay = true
+        mascot?.name()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
@@ -473,7 +512,9 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         glass.addSubview(shade)
         glass.layer?.borderWidth = 1
 
-        func button(_ b: NSButton, _ icon: String?, _ label: String, _ action: Selector, _ tint: NSColor = ink()) {
+        func button(_ b: NSButton, _ icon: String?, _ key: String, _ action: Selector, _ tint: NSColor = ink()) {
+            let label = tr(key)
+            words.append((b, key, icon == nil))
             b.isBordered = false
             b.focusRingType = .none
             b.font = .systemFont(ofSize: 12, weight: .medium)
@@ -550,7 +591,6 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         input.isAutomaticSpellingCorrectionEnabled = false
         input.allowsUndo = true
         input.insertionPointColor = blue
-        input.setAccessibilityLabel("输入电脑操作指令")
         input.submit = { [weak self] in self?.submit() }
         // Esc (once the input method has its turn) takes a frame down first.
         input.cancel = { [weak self] in if self?.guide.shown == true { self?.guide.clear() } else { self?.finishEditing(); self?.render() } }
@@ -565,8 +605,9 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         tray.button?.target = self
         tray.button?.action = #selector(menu(_:))
         registerShortcut()
-        tray.button?.toolTip = "Deepfall  " + shortcut
+        name()
         Setup.installMainMenu()
+        tell()
         let setup = onboarding.setup
         setup.emit = { [weak self] action, text in
             // As the menu's check does: the host's answer to a permission click must have a bar to show in.
@@ -574,7 +615,6 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             self?.emit(action, text: text)
         }
         setup.restarting = { [weak self] in self?.cancelVoice(); self?.render() }
-        setup.hotkeys = presets.map { $0.label }
         setup.pickHotkey = { [weak self] i in
             guard let self else { return }
             self.useHotkey(self.presets[i].key, self.presets[i].mods, self.presets[i].label, save: true)
@@ -753,7 +793,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         if let hotkey { UnregisterEventHotKey(hotkey) }
         hotkey = ref
         combo = (key, mods)
-        shortcut = label
+        keys = label
         tray.button?.toolTip = "Deepfall  " + shortcut
         return true
     }
@@ -775,6 +815,7 @@ final class Deepfall: NSObject, NSApplicationDelegate {
     func say(_ text: String, seconds: Double = 5) {
         hint?.invalidate()
         notice = text
+        told += 1
         hidden = false
         if seconds > 0 {
             hint = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in self?.notice = ""; self?.render() }
@@ -1471,14 +1512,15 @@ final class Deepfall: NSObject, NSApplicationDelegate {
                 } else if !divert(text, voice: true, send: { self.context(); self.emit("submit", text: text) }) {
                     context()
                     emit("submit", text: text)
-                    say("已听清：" + text)
+                    say(tr("已听清：") + text)
+                    heard = told
                 }
                 transcribeNext()
                 return
             }
         }
         // The heard line must not sit on top of the answer to it.
-        if type == "done" || (type == "reply" || type == "error") && !text.isEmpty, notice.hasPrefix("已听清") { hint?.invalidate(); notice = "" }
+        if type == "done" || (type == "reply" || type == "error") && !text.isEmpty, heard == told { hint?.invalidate(); notice = "" }
         // A session change reports stopping, paused, off and ready before the submitted line starts.
         if data["stopped"] as? Bool == true || type == "done" || (type == "reply" || type == "error") && !text.isEmpty { submitted = false }
         else if type == "status" { submitted = data["next"] as? Bool == true || (submitted && data["phase"] as? String != "active") }
@@ -1511,7 +1553,8 @@ final class Deepfall: NSObject, NSApplicationDelegate {
             if !error && !text.isEmpty && data["cheer"] as? Bool == true { mascot?.flash("done") }
             // Beside the pet any answer is the pet speaking: it opens a collapsed bar too.
             if mascot != nil && !text.isEmpty { hidden = false }
-            if error && detail.hasPrefix("连接 "), detail.hasSuffix("…") { phase = "off" }
+            // The model was never reached (src/panel.ts).
+            if error && data["connecting"] as? Bool == true { phase = "off" }
             reply = text
             showReply = !reply.isEmpty
             finished = false
@@ -1605,10 +1648,11 @@ final class Deepfall: NSObject, NSApplicationDelegate {
         case "schedule":
             // The first write of each kind waits on the system's prompt: say so in the bar until it is answered.
             let event = data["kind"] as? String == "event"
-            let ask = EKEventStore.authorizationStatus(for: event ? .event : .reminder) == .notDetermined ? "系统在问能不能用" + (event ? "日历" : "提醒事项") + "，你点下允许" : ""
-            if !ask.isEmpty { say(ask, seconds: 60) }
+            let asking = EKEventStore.authorizationStatus(for: event ? .event : .reminder) == .notDetermined
+            if asking { say(tr(event ? "系统在问能不能用日历，你点下允许" : "系统在问能不能用提醒事项，你点下允许"), seconds: 60) }
+            let ask = told
             Schedule.add(data) {
-                if !ask.isEmpty, self.notice == ask { self.hint?.invalidate(); self.notice = ""; self.render() }
+                if asking, self.told == ask { self.hint?.invalidate(); self.notice = ""; self.render() }
                 self.send($0, as: "scheduleResult", id: data["id"] as? String)
             }
             return
