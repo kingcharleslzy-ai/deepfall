@@ -184,7 +184,8 @@
 "后台没有启动成功，点“重试”再来一次。" = "The background service didn't start. Click Retry to try again.";
 "先开启辅助功能和屏幕录制" = "Turn on Accessibility and Screen Recording first";
 "允许三项系统权限" = "Allow three permissions";
-"打开后这里会自动变绿，不用重启。" = "Each one turns green here when it's on. No need to restart.";
+"打开后这里会自动变绿。" = "Each one turns green here when it's on.";
+"已经打开了，这里还没变绿？" = "Turned it on, but it's not green?";
 "辅助功能" = "Accessibility";
 "替你点按和输入。" = "Lets it click and type for you. ";
 "屏幕录制" = "Screen Recording";
