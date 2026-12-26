@@ -585,7 +585,8 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
         // on, DeepSeek rejects the next request of the same turn that carries it,
         // so Flash takes the first step itself; off keeps the local opening read.
         // A teaching session always looks first: the vendors that cannot switch thinking off accept such a call.
-        const thinking = !!modelSelection.reasoningEffort && modelSelection.reasoningEffort !== 'off'
+        // An address of the user's own names no level at all, and may think.
+        const thinking = vendorOf(modelSelection)?.id === 'custom' || !!modelSelection.reasoningEffort && modelSelection.reasoningEffort !== 'off'
         // Installed apps and the windows on screen, so only a real app name opens one.
         const { frontmost, order } = desk(), known = [...catalog(), ...[frontmost, ...order].flatMap(a => a ? [{ ...a, aliases: [] }] : [])]
         s.step.local = thinking || s.teach ? undefined : instant(s.userText, name => apps.get(name), name => apps.get(name) ?? knownId(known, name))

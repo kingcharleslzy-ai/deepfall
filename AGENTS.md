@@ -24,7 +24,7 @@ This file is the engineering contract for contributors and coding agents. Read i
 | `src/blocklist.ts` | 用户禁止名单的存储与匹配 |
 | `src/voice.ts` | 按住说话：只处理小窗自己录的临时音频，交给 DSH 语音转写；GPT、Gemini 的识别接口在这里接上 |
 | `src/dfoffice.py` | Word 文档原地编辑的辅助函数，补 `python-docx` 的两处缺口（只供导入） |
-| `src/model.ts` | 模型表：默认 DeepSeek Flash，可换 GPT、Gemini、Kimi。各家的官方地址、密钥名、思考档位、图片上限和报错说法都只写在这里 |
+| `src/model.ts` | 模型表：默认 DeepSeek Flash，可换 GPT、Gemini、Kimi，或用户自己填的兼容 OpenAI 的地址（先由 `src/custom.ts` 试连）。各家的官方地址、密钥名、思考档位、图片上限和报错说法都只写在这里 |
 | `src/lang.ts` | 后台说给用户看的话：中文写在代码原处，英文对照表在这里 |
 | `src/instant.ts` | 整句匹配的本地快捷指令，匹配不上就交给规划器 |
 | `src/exp-log.ts` | 基准测试统计记录，默认关闭 |
