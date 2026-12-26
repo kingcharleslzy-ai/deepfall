@@ -277,7 +277,7 @@ export function apply(ctx: Context) {
       if (!cua || !ctx.get('cuaPrograms')) throw Error(tr('还没打开「自动电脑操作」，在 DSH 内置插件里开一下我才能动手。'))
       starting.add(agent)
       try {
-        if (!vendor) throw Error(tr(unconnected))
+        if (!vendor) throw Error(await nobody())
         // Teaching thinks as little as the model can: off, or its lowest level.
         const picked = request.text === 'teach' ? 'off' : (await settings.get()).thinking
         const [choice, permissions] = await Promise.all([prepare(ctx, agent, signal, vendor, picked), cua.systemStatus()])
@@ -424,7 +424,7 @@ export function apply(ctx: Context) {
       listening?.abort()
       if (action === 'voiceCancel') return
       const run = listening = new AbortController()
-      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await over() ?? await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : tr(unconnected)))
+      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await over() ?? await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : nobody()))
       if (run.signal.aborted) return
       listening = undefined
       // Only the still-listening panel can accept and submit a final result.
@@ -529,7 +529,7 @@ export function apply(ctx: Context) {
       const access = !state.enabled ? tr('电脑操作组件还没准备好，稍等一下再试。') : lacking
         ? guided ? tr('照引导页上说的在系统设置里打开，打开后引导页会自动变绿。') : tr('还差「{权限}」：去系统设置的隐私与安全性里给 DSH Computer Use 打开，再点一次检查。', { 权限: lacking })
         : tr('辅助功能和屏幕录制都开好了，想用语音再给麦克风开个权限。')
-      const account = configured ? '' : '\n' + tr(unconnected)
+      const account = configured ? '' : '\n' + await nobody()
       panel.send({ type:(lacking || !configured) && !guided ? 'error' : 'reply', text:access + account })
       return
     }
@@ -589,6 +589,8 @@ export function apply(ctx: Context) {
     && controller.status(session.agent).phase === 'ready'
   // Whose recognizer hears the user: the vendor in use, or DeepSeek's where the table says so; none without that one's key.
   const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor
+  // Why nobody is: the trial was picked and its pass is not there, or no company is connected.
+  const nobody = async () => trial && (await settings.get()).vendor === 'trial' ? complaint(trial, { fault: 'key' }) : tr(unconnected)
   // What the relay last said of the trial in use: its numbers, or the refusal that ends it.
   let left: Left | Fault | undefined
   const refresh = async () => {
@@ -613,12 +615,14 @@ export function apply(ctx: Context) {
     return { ...typeof now === 'object' && now, ...fault && { note:complaint(trial!, { fault }) } }
   }
   const pushState = async () => {
-    const { thinking } = await settings.get(), now = await inUse()
+    const { thinking, vendor: picked } = await settings.get(), now = await inUse()
+    // The trial's row: what is left of it, or that its pass is to be asked for again, once DSH's credentials can tell.
+    const row = now === trial ? left : !now && picked === 'trial' && ctx.get('credentials') ? 'key' : undefined
     const ready = await Promise.all(vendors.map(v => connected(ctx, v).catch(() => undefined)))
     // The version this host really loaded, so the panel can tell a stale plugin from its own build, and the
     // package's own skins folder: the built-in pet ships once, here, never inside the app.
     panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
-      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:now === trial && left ? trialState(left) : null } })
+      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:row ? trialState(row) : null } })
   }
   const pushPermissions = async () => {
     const state = await ctx.get('cuaAccess')?.systemStatus().catch(() => undefined)

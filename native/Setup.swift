@@ -120,10 +120,11 @@ final class Setup: ObservableObject {
     }
     // Every pick goes out, whatever the host last said: it may still be on its way to the one before, and the last one holds.
     func pick(_ maker: String) { told = nil; wanted = maker; send(maker) }
-    private func send(_ maker: String) { if ready(maker) { told = maker; emit("model", maker) } }
+    // The trial also before the host has its pass: whoever was given one is on it, never on a key of their own meanwhile.
+    private func send(_ maker: String) { if ready(maker) || maker == "trial" && connected(maker) { told = maker; emit("model", maker) } }
     // The vendor on show, and Kimi's side of it.
     @Published var abroad = false
-    var maker: String { older ? "deepseek" : wanted ?? vendor ?? "deepseek" }
+    var maker: String { older ? "deepseek" : wanted ?? vendor ?? (host["trial"] is [String: Any] ? "trial" : "deepseek") }
     var shown: Vendor { Setup.vendors.first { $0.id == (maker == "kimi" && abroad ? "kimi-intl" : maker) } ?? Setup.vendors[0] }
     // The DeepSeek key counts only while it is in the keychain: the preference outlives a deleted one.
     func connected(_ maker: String) -> Bool { maker == "deepseek" && account == "daily" || Setup.vendors.contains { $0.maker == maker && saved.contains($0.id) } }
@@ -358,9 +359,9 @@ final class Setup: ObservableObject {
         guard let now = granted else { return tr("好了，直接用吧。") }
         return tr("好了，直接用吧。每天能用 {数} 小时，到 {日期}。", ["数": Int(count(now, "minutes_limit") / 60), "日期": Setup.day(now)])
     }
-    // The settings' line under the trial: why it stopped, or what is left.
+    // The settings' line under the trial: why it stopped, or what is left. A pass newer than the host is no reason to ask again.
     var remaining: String? {
-        guard vendor == "trial", let now = host["trial"] as? [String: Any] else { return nil }
+        guard vendor == "trial" || !fresh.contains("trial"), let now = host["trial"] as? [String: Any] else { return nil }
         if let why = now["note"] as? String ?? spent { return why }
         let m = Int(count(now, Date().timeIntervalSince1970 < count(now, "resets") ? "minutes" : "minutes_limit")), left = count(now, "left")
         let time = tr(m < 60 ? "{分} 分钟" : m % 60 == 0 ? "{时} 小时" : "{时} 小时 {分} 分", ["时": m / 60, "分": m % 60])

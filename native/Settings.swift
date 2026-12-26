@@ -449,7 +449,7 @@ struct SettingsView: View {
             return tr(setup.saved.contains(v.id) ? used ? "现在用的是{来源一}那把，重启后台就换过去。" : "存的是{来源一}那把，重启后台就换过去。"
                 : used ? "现在用的是{来源一}那把。填好{来源二}的 Key 就换过去。" : "存的是{来源一}那把。填好{来源二}的 Key 就换过去。", ["来源一": other.side, "来源二": v.side])
         }
-        if v.id == "trial", !setup.connected(v.id) { return tr("有邀请码？填上直接用 GPT 6.2 Sol。") }
+        if v.id == "trial", !setup.connected(v.id) || setup.remaining != nil { return tr("有邀请码？填上直接用 GPT 6.2 Sol。") }
         return setup.ready(v.maker) ? tr("正在换过去…") : setup.connected(v.maker) ? tr("重启后台就能用") : tr("填好 Key 就能用")
     }
     // Who hears speech, for the company in use only: that is what the host reports.
