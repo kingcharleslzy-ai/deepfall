@@ -68,7 +68,7 @@ async function ask(ctx: Context, vendor: Vendor, audio: Uint8Array, signal: Abor
     reply = await response.text()
   } catch {
     signal.throwIfAborted()
-    throw fail(late.aborted ? 'timeout' : 'service-unavailable')
+    throw late.aborted ? fail('timeout') : fail('service-unavailable', status ? undefined : complaint(vendor, { fault: 'away' }))
   }
   if (status !== 200) {
     const { fault, wait } = faultOf({ message: reply, code: status === 429 ? 'RATE_LIMIT' : '', status })
