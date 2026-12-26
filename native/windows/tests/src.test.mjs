@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import { createRequire } from 'node:module'
+import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { build } from 'esbuild'
 import { nativeProtocol } from '@deepseek-ai/dsh-cua/native-schema'
 
@@ -205,15 +205,17 @@ test('Windows panel pipe: one JSON line per message, split writes joined, close 
 })
 
 // #574: the sandbox helpers against an in-memory cua whose rows look like DSH's on each platform (Windows lists no pids).
-async function helperRun(platform, code, { running = [], pids = platform === 'darwin' } = {}) {
+// bare: the running app has no window open and the focus is on none, which DSH fails with this error, until the system's open runs.
+async function helperRun(platform, code, { running = [], pids = platform === 'darwin', bare = false } = {}) {
   const { helpers, appNames } = await load('desktop', platform)
   const { winHelpers } = await load('win', 'win32')
   const log = [], up = new Set(running)
   const row = id => ({ id, displayName: id.split('.').pop(), isRunning: up.has(id), ...pids && up.has(id) ? { pid: 100 + id.length } : {} })
-  const win = { getAccessibilityTree: async () => '- AXWindow "t"\n  - [3] AXButton "个人收藏"', getScreenshot: async () => 'shot' }
-  const app = id => ({ appHandle: 'h-' + id, activate: async () => { log.push('activate:' + id); return { dispatched: true } }, show: async () => { log.push('show') },
-    getWindows: async () => [{ windowId: 'w1', title: id, bounds: { x: 0, y: 0, width: 900, height: 700 }, isOnScreen: true, onCurrentSpace: true }],
-    getWindow: async () => win, getAccessibilityTree: async () => '- AXApplication' })
+  const focused = () => { if (bare) throw Error('NATIVE_ERROR: Accessibility resolve window ID failed with error -25201') }
+  const win = { getAccessibilityTree: async () => (focused(), '- AXWindow "t"\n  - [3] AXButton "个人收藏"'), getScreenshot: async () => 'shot' }
+  const app = id => ({ appHandle: 'h-' + id, activate: async () => { focused(); log.push('activate:' + id); return { dispatched: true } }, show: async () => { focused(); log.push('show') },
+    getWindows: async () => bare ? [] : [{ windowId: 'w1', title: id, bounds: { x: 0, y: 0, width: 900, height: 700 }, isOnScreen: true, onCurrentSpace: true }],
+    getWindow: async () => win, getAccessibilityTree: async () => (focused(), '- AXApplication') })
   const ids = ['com.apple.Photos', 'com.apple.calculator', 'com.apple.Notes']
   const cua = {
     getCapabilities: async () => ({ sessionLocked: false, permissions: { accessibility: true }, appLevelAccessibility: true }),
@@ -228,7 +230,10 @@ async function helperRun(platform, code, { running = [], pids = platform === 'da
   }
   const out = []
   const body = helpers + appNames([]) + (platform === 'win32' ? winHelpers : '') + code
-  await new (async () => {}).constructor('cua', 'inspect', body)(cua, (...v) => out.push(v.map(String).join(' ')))
+  const cp = createRequire(import.meta.url)('node:child_process'), kept = cp.execFile
+  cp.execFile = (file, args, _, done) => { log.push([file, ...args].join(' ')); bare = false; done(null, '', '') }
+  syncBuiltinESMExports()
+  try { await new (async () => {}).constructor('cua', 'inspect', body)(cua, (...v) => out.push(v.map(String).join(' '))) } finally { cp.execFile = kept; syncBuiltinESMExports() }
   Object.defineProperty(process, 'platform', { value: real })
   return { log, out: out.join('\n') }
 }
@@ -251,6 +256,11 @@ test('#574 explicit open: dfOpen brings the app forward itself, once, whether it
     assert.deepEqual(r.log.filter(l => l.startsWith('activate')), ['activate:com.apple.Photos'], platform + ' ' + running)
     assert.match(r.out, /h-com\.apple\.Photos$/)
   }
+  // Running with no window open: asked once through the system, as a click on the Dock icon, without the 4 s wait for an answer.
+  const t = Date.now(), r = await helperRun('darwin', 'var [dfApp, dfWin] = await dfOpen("com.apple.Photos"); inspect(dfApp.appHandle)', { running: ['com.apple.Photos'], bare: true })
+  assert.deepEqual(r.log.filter(l => /^(?:\/|show|activate)/.test(l)), ['/usr/bin/open -b com.apple.Photos', 'activate:com.apple.Photos'])
+  assert.match(r.out, /h-com\.apple\.Photos$/)
+  assert.ok(Date.now() - t < 3000)
   const { openApp } = await load('desktop', 'darwin')
   assert.equal(openApp('com.apple.Photos'), 'var [dfApp, dfWin] = await dfOpen("com.apple.Photos")\n')
   Object.defineProperty(process, 'platform', { value: real })

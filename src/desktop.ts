@@ -5,6 +5,9 @@ import { absentTail, closedTail } from './teach.ts'
 import { win } from './win.ts'
 
 export const program = 'cua_run_code'
+// DSH asks which window has the focus before it reads, shows or brings forward an app, and all three fail with this when
+// the focus is on none: an app with no window open (Finder's desktop is not one), or a panel on its way out.
+export const noWindow = 'resolve window ID failed with error -25201'
 
 const incomplete = String.raw`/^\s*(Accessibility tree truncated|Window discovery incomplete|\[(Child list incomplete|One child could not be read))/m`
 
@@ -82,8 +85,16 @@ var dfBrief = (tree, keywords, maxChars) => {
   for (const i of [...keep].sort((a, b) => a - b)) { out += (rows.slice(last + 1, i).some((_, k) => texty(last + 1 + k)) ? "…\n" : "") + rows[i] + "\n"; last = i }
   return out + note + (keep.size < order.size ? " 另有 " + (order.size - keep.size) + " 个控件未列出。" : "")
 }
+var dfNoWindow = e => String(e?.message ?? e).includes("${noWindow}")
+// A window that is just closing or opening has the focus nowhere for a moment: read again for at most 0.8 s.
+var dfRead = async (target, options) => {
+  for (let i = 0; ; i++) try { return await target.getAccessibilityTree(options) } catch (e) {
+    if (i > 3 || !dfNoWindow(e)) throw e
+    await new Promise(r => setTimeout(r, 200))
+  }
+}
 var dfFind = async (target, keywords, maxChars, options) =>
-  dfBrief(await target.getAccessibilityTree({ maxElements: 400, ...options }), keywords, maxChars)
+  dfBrief(await dfRead(target, { maxElements: 400, ...options }), keywords, maxChars)
 // The text of every web area in one window, read only: no element ids, link targets, field values,
 // or secure and editable subtrees. 6000 characters a call; { from } pages through the same result.
 // A cut or unreadable source tree is said so, since paging cannot fill what was never read.
@@ -238,7 +249,7 @@ var dfDialog = async (app, path, menuPath) => {
   const existed = !guarded && !!(await fs.stat(path).catch(() => undefined))
   if (!guarded && !existed && !(await fs.stat(path.replace(/\/[^/]*$/, "") || "/").catch(() => undefined))?.isDirectory())
     return inspect("目录不存在：" + path.replace(/\/[^/]*$/, "") + "，未发任何按键。")
-  const read = () => app.getAccessibilityTree({ details: true, maxDepth: 6 }), panel = t => /\bid="(?:(?:save|open)-panel|GoToWindow)"/.test(t)
+  const read = () => dfRead(app, { details: true, maxDepth: 6 }), panel = t => /\bid="(?:(?:save|open)-panel|GoToWindow)"/.test(t)
   // The Go to Folder field carries the same system identifier in every app. File rows are writable fields too, so counting fields misreads it.
   const field = t => t.split("\n").find(l => /\bid="PathTextField"/.test(l))
   let tree = await read()
@@ -256,7 +267,12 @@ var dfDialog = async (app, path, menuPath) => {
   await app.pressKey("return")
   let closed = false
   for (let i = 0; i < 6 && !closed; i++) { await pause(250); closed = !field(tree = await read()) }
-  if (!closed) { await app.pressKey("escape"); return inspect("无法切换到该路径，请确认目录存在：" + path + "。已关闭前往框，面板保持原样。") }
+  if (!closed) {
+    await app.pressKey("escape")
+    // The box takes a moment to go, and what comes next reads the window at once.
+    for (let i = 0; i < 6 && field(tree); i++) { await pause(250); tree = await read() }
+    return inspect("无法切换到该路径，请确认目录存在：" + path + "。已关闭前往框，面板保持原样。")
+  }
   await app.pressKey("return")
   for (let i = 0; i < 20 && panel(tree); i++) { await pause(250); tree = await read() }
   if (panel(tree)) throw Error("文件面板还开着，未确认保存或打开，请读取窗口核对。")
@@ -315,7 +331,10 @@ var dfOpen = async (query, path, quiet) => {
   }
   // A process still quitting or not answering would take the open request and hang loading it: wait at most 4 s until it
   // answers or is gone, and select a gone app again so the system starts it afresh.
-  const answers = () => app.getAccessibilityTree({ maxDepth: 1 }).then(() => true, () => false)
+  // An app whose focus is on no window does answer; DSH can neither show it nor bring it forward, so the system will.
+  // Not so once its window was closed below: that may have been its last, and the app on its way out.
+  let stray = false, tree
+  const strays = e => stray = dfNoWindow(e), answers = () => app.getAccessibilityTree({ maxDepth: 1 }).then(t => !!(tree = t), e => strays(e) && !reopened)
   const gone = async () => !(await cua.listApps()).some(a => a.pid === pid)
   const steady = async () => {
     if (!pid || await answers()) return
@@ -339,13 +358,22 @@ var dfOpen = async (query, path, quiet) => {
     reopened = true
   }
   if (reopened) await steady()
-  if (path !== undefined) {
+  // With a file, open loads it in this app; without, it is a click on the app's Dock icon: forward, with a window if it has none.
+  const open = async (...file) => {
     const { execFile } = await import("node:child_process")
-    await new Promise((ok, no) => execFile("/usr/bin/open", [id.startsWith("/") ? "-a" : "-b", id, path], { timeout: 10000 },
-      (e, _, err) => e ? no(Error("用「" + name + "」打开 " + path + " 失败：" + (String(err).trim() || e.message).split("\n")[0])) : ok()))
-  } else {
-    if (!(await app.getWindows()).some(w => w.isOnScreen)) await app.show()
-    await app.activate()
+    await new Promise((ok, no) => execFile("/usr/bin/open", [id.startsWith("/") ? "-a" : "-b", id, ...file], { timeout: 10000 },
+      (e, _, err) => e ? no(Error("用「" + name + "」打开 " + (file[0] ?? "窗口") + " 失败：" + (String(err).trim() || e.message).split("\n")[0])) : ok()))
+  }
+  if (path !== undefined) await open(path)
+  else {
+    const past = e => { if (!strays(e)) throw e }, seen = ws => ws.some(w => w.isOnScreen), ws = await app.getWindows()
+    // show() brings back a window that is minimized (in the tree) or in another Space, and waits for the first one of an app
+    // just started (no tree read). With none to bring back it asks as the Dock does, then waits 30 s on an app that opens none.
+    const none = tree && !seen(ws) && !/\bAXWindow\b/.test(tree) && !ws.some(w => w.onCurrentSpace === false)
+    if (!stray && !none && !seen(ws)) await app.show().catch(past)
+    // Asked even when it cannot succeed: it waits until the user's keyboard is quiet, and a hidden app is back with its windows.
+    await app.activate().catch(past)
+    if (stray || none && !seen(await app.getWindows())) await open()
   }
   let wins = [], win, sig
   const settled = await dfSettle(async () => {
@@ -359,6 +387,8 @@ var dfOpen = async (query, path, quiet) => {
   if (!shown) throw Error("「" + name + "」没有出现窗口" + (base ? "，文件可能没打开" : "") + "，请截图核对。")
   ;(globalThis.dfKnown ??= {})[app.appHandle] = wins.map(w => w.windowId)
   const w = await app.getWindow(shown.windowId)
+  // In front by now, so nothing moves: the session learns which app the next line goes on in (#574).
+  if (stray) await app.activate().catch(() => undefined)
   if (quiet) return [app, w]
   inspect("已打开「" + name + "」" + (reopened ? "，已先关掉旧窗口并重新读入文件" : "") + (base && !win ? "，但窗口标题里没有「" + base + "」，文件可能还在加载或没打开" : "") + (settled ? "" : "（窗口仍在变化）") +
     "。返回 [应用, 窗口]，窗口 " + shown.windowId + "「" + shown.title.slice(0, 100) + "」：\n" + await dfFind(w, [], 4000))
