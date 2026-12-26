@@ -52,9 +52,11 @@ namespace Deepfall
             var app = Application.Current;
             var main = app.MainWindow;
             app.MainWindow = fluent;
-            try { ApplicationThemeManager.Apply(dark ? ApplicationTheme.Dark : ApplicationTheme.Light, Ui.WindowBackdropType.Mica, false); }
+            // WPF-UI picks the accent for the theme already in, while the theme's own brushes (links, accent buttons, switches) take
+            // the accent once, as the theme comes in: so the theme, its accent, then the theme afresh.
+            void Swap() => ApplicationThemeManager.Apply(dark ? ApplicationTheme.Dark : ApplicationTheme.Light, Ui.WindowBackdropType.Mica, false);
+            try { Swap(); Colours(app, dark); Swap(); }
             finally { app.MainWindow = main; }
-            Colours(app, dark);
         }
 
         // Windows' own light or dark setting for apps.
