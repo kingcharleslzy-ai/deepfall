@@ -134,6 +134,9 @@ missing() {
     @deepseek-ai/dsh-speech-to-text-deepseek/package.json; do [ -e "$1/node_modules/$f" ] || echo "$f"; done
   [ "$(node -p 'require(process.argv[1]).version' "$1/node_modules/@deepseek-ai/dsh/package.json" 2>/dev/null)" = "$dsh" ] || echo "DSH $dsh"
   [ "$(node -p 'require(process.argv[1]).version' "$1/node_modules/pnpm/package.json" 2>/dev/null)" = 11.29.1 ] || echo "pnpm 11.29.1"
+  # The library DSH reaches the other vendors through moves on its own: the lockfile's version, when the package has one.
+  want=$(node -p 'require(process.argv[1]).packages["node_modules/@earendil-works/pi-ai"].version' "$work/package/packaging/runtime/package-lock.json" 2>/dev/null) || return 0
+  [ "$(node -p 'require(process.argv[1]).version' "$1/node_modules/@earendil-works/pi-ai/package.json" 2>/dev/null)" = "$want" ] || echo "pi-ai $want"
 }
 progress 45 "安装专属 DSH 后台"
 if [ -z "$(missing "$DEEPFALL_HOST")" ]; then
