@@ -8,26 +8,32 @@
 # source only.
 #   sh packaging/build-dmg.sh [--out <dir>] [--notarize-profile <profile>]
 #                             [--feed-url <https url>] [--public-ed-key <key>]
+#                             [--trial-url <https url>]
 # --feed-url and --public-ed-key replace SUFeedURL and SUPublicEDKey in the
-# dmg's app only; native/Info.plist keeps the public defaults.
+# dmg's app only; native/Info.plist keeps the public defaults. --trial-url is the
+# invite trial's server: it goes into the dmg's app and into the plugin package both,
+# so the release's .tgz has to be the one this makes. Without it there is no trial.
 # DEEPFALL_SIGN_IDENTITY picks the certificate; without it the first
 # "Developer ID Application" identity in the keychain is used, else an ad-hoc
 # signature that other Macs block. The notary profile is a keychain item made
 # once with `xcrun notarytool store-credentials`; no credential is read here.
 set -eu
 cd "$(dirname "$0")/.."
-out=dist; profile=""; feed=""; edkey=""
+out=dist; profile=""; feed=""; edkey=""; trial=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --out) out="${2:?}"; shift 2 ;;
   --notarize-profile) profile="${2:?}"; shift 2 ;;
   --feed-url) feed="${2:?}"; shift 2 ;;
   --public-ed-key) edkey="${2:?}"; shift 2 ;;
-  *) echo "用法：build-dmg.sh [--out <目录>] [--notarize-profile <档案名>] [--feed-url <https 地址>] [--public-ed-key <公钥>]" >&2; exit 2 ;;
+  --trial-url) trial="${2:?}"; shift 2 ;;
+  *) echo "用法：build-dmg.sh [--out <目录>] [--notarize-profile <档案名>] [--feed-url <https 地址>] [--public-ed-key <公钥>] [--trial-url <https 地址>]" >&2; exit 2 ;;
   esac
 done
 fail() { echo "打包中止：$*" >&2; exit 1; }
 case "$feed" in ""|https://*) ;; *) fail "--feed-url 必须是 https 地址。" ;; esac
+case "$trial" in ""|https://*) ;; *) fail "--trial-url 必须是 https 地址。" ;; esac
+export DEEPFALL_BUILD_TRIAL_URL="$trial"
 version=$(node -p 'require("./package.json").version')
 id="${DEEPFALL_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | awk '/"Developer ID Application: / { print $2; exit }')}"
 if [ -n "$id" ]; then export DEEPFALL_SIGN_IDENTITY="$id"

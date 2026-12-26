@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkRoutes, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, unconnected, using, vendorOf, vendors, type Thinking, type Vendor } from './model.ts'
+import { askTrial, checkRoutes, complaint, connected, guardAddress, installSettings, isThinking, level, prepare, thinkingLevels, trial, unconnected, using, vendorOf, vendors, type Fault, type Left, type Thinking, type Vendor } from './model.ts'
 import { installPanel, ownBuild } from './panel.ts'
 import { openPanelSession } from './session.ts'
 import { installControl, Unsent } from './control.ts'
@@ -144,6 +144,7 @@ export function apply(ctx: Context) {
   const controller = installControl(ctx, () => panel.names(), () => panel.apps(), () => panel.context(), (path, signal, ms) => panel.scan(path, signal, ms), blocklist, (agent, view, reply, kind, mark) => {
     if (session?.agent !== agent) return
     if (view.phase === 'ready') lastDoneAt = Date.now()
+    if (view.phase === 'ready' || view.phase === 'paused' && !view.yieldId) void refresh()
     if (reply === undefined || view.phase !== 'active') {
       panel.send({ type:'status', phase:view.phase, yieldId:view.yieldId, yields:view.yields, target:view.target, next:view.next, detail:notices.get(agent) ?? (reply ? tr('就绪') : view.detail) })
     }
@@ -366,6 +367,7 @@ export function apply(ctx: Context) {
     if (closed) await settings.set(next)
     else panel.send({ type:'error', text:tr(kept) })
     await pushState()
+    void refresh()
     return closed
   }
   const onPanel = async ({ action, text, id, only, mode, n }: { action: string, text?: string, id?: string, only?: boolean, mode?: string, n?: number }) => {
@@ -416,7 +418,7 @@ export function apply(ctx: Context) {
       listening?.abort()
       if (action === 'voiceCancel') return
       const run = listening = new AbortController()
-      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : tr(unconnected)))
+      const heard = await hear(ctx.get('speechToText'), text ?? '', run.signal, await over() ?? await listener() ?? await inUse().then(v => v ? tr('{模型} 不带语音识别，先打字吧。', { 模型: v.brand }) : tr(unconnected)))
       if (run.signal.aborted) return
       listening = undefined
       // Only the still-listening panel can accept and submit a final result.
@@ -464,7 +466,7 @@ export function apply(ctx: Context) {
     }
     // The settings window: which account the host runs with and whether the
     // computer-use component is ready. Booleans and the provider name only.
-    if (action === 'settings') return pushState()
+    if (action === 'settings') { void refresh(); return pushState() }
     // A new thinking level applies from a fresh session, never mid-conversation.
     // Another vendor, the same way; one without a key yet is kept and takes over once it has one.
     if (action === 'thinking' || action === 'model') {
@@ -478,7 +480,17 @@ export function apply(ctx: Context) {
       return
     }
     // An account change: close the private session first; the panel then rewrites the login item, which restarts the host.
-    if (action === 'restart') { listening?.abort(); await end().catch(() => undefined); panel.send({ type:'restart' }); return }
+    // Leaving the trial is one too: the panel has dropped its pass, which is given up here, and then nobody is picked.
+    if (action === 'restart' || action === 'leave') {
+      listening?.abort()
+      await end().catch(() => undefined)
+      if (action === 'leave') {
+        await askTrial(ctx, 'DELETE')
+        if ((await settings.get()).vendor === 'trial') await settings.set({ vendor: undefined })
+      }
+      panel.send({ type:'restart' })
+      return
+    }
     // Screen recording just turned on: one frame through DSH Computer Use, answered with a yes or no only.
     // One probe at a time; the panel asks once per opening of its permission page.
     if (action === 'frame') {
@@ -505,7 +517,7 @@ export function apply(ctx: Context) {
       const state = await setup(text === 'accessibility' || text === 'screenRecording' ? text : 'next', new AbortController().signal)
       if (state.enabled && session) updatePermissions(session.agent, state)
       const lacking = !state.enabled ? '电脑操作组件' : !state.accessibility ? tr('辅助功能') : !state.screenRecording ? tr('屏幕录制') : ''
-      const configured = await using(ctx)
+      const configured = await inUse()
       // The onboarding card is open and checks each second by itself: a plain word in its terms, no orange error.
       const guided = watching !== undefined
       const access = !state.enabled ? tr('电脑操作组件还没准备好，稍等一下再试。') : lacking
@@ -537,6 +549,9 @@ export function apply(ctx: Context) {
       if (revision !== epoch) return late()
       const other = !!session && teach !== (mode === 'teach'), view = session && controller.status(session.agent)
       if (other && !(view?.phase === 'ready' || view?.phase === 'paused' && !view.yieldId)) return panel.send({ type:'error', text:tr('上一件还没停稳，这句没发出去。等它停下再发。') })
+      const none = await over()
+      if (revision !== epoch) return late()
+      if (none) { panel.send({ type:'error', text:none }); return panel.send({ type:'unsent', text }) }
       if (stale() || other) {
         lastDoneAt = 0
         await end(revision)
@@ -568,6 +583,18 @@ export function apply(ctx: Context) {
     && controller.status(session.agent).phase === 'ready'
   // Whose recognizer hears the user: the vendor in use, or DeepSeek's where the table says so; none without that one's key.
   const inUse = async () => (await using(ctx, (await settings.get()).vendor).catch(() => undefined))?.vendor
+  // What the relay last said of the trial in use: its numbers, or the refusal that ends it.
+  let left: Left | Fault | undefined
+  const refresh = async () => {
+    if (!trial || await inUse() !== trial) return
+    const said = await askTrial(ctx)
+    if (said) { left = said; await pushState() }
+  }
+  // Nothing new begins once the day's time is used up, until the relay's own midnight. What is under way is finished.
+  const over = async () => {
+    if (session && ['active', 'stopping', 'paused'].includes(controller.status(session.agent).phase)) return
+    if (typeof left === 'object' && left.minutes <= 0 && Date.now() < left.resets * 1000 && await inUse() === trial) return complaint(trial!, { fault: 'today' })
+  }
   const listener = async () => {
     const by = (await inUse())?.voice.by, vendor = vendors.find(v => v.id === by)
     if (!vendor || !ctx.get('speechToText') || !await connected(ctx, vendor).catch(() => undefined)) return
@@ -575,13 +602,17 @@ export function apply(ctx: Context) {
     try { for (const { provider, plugin } of vendor.routes) if (plugin) checkRoutes(ctx, { provider, model: vendor.model }) } catch { return }
     return vendor
   }
+  const trialState = (now: Left | Fault) => {
+    const fault = typeof now === 'string' ? now : now.left <= 0 ? 'quota' : undefined
+    return { ...typeof now === 'object' && now, ...fault && { note:complaint(trial!, { fault }) } }
+  }
   const pushState = async () => {
     const { thinking } = await settings.get(), now = await inUse()
     const ready = await Promise.all(vendors.map(v => connected(ctx, v).catch(() => undefined)))
     // The version this host really loaded, so the panel can tell a stale plugin from its own build, and the
     // package's own skins folder: the built-in pet ships once, here, never inside the app.
     panel.send({ type:'state', provider:ready[0]?.provider, keychain:!!process.env.DEEPSEEK_API_KEY, cua:!!ctx.get('cuaAccess'), thinking:now ? level(now, thinking) : thinking, pluginVersion, pluginBuild:ownBuild, skinsDir,
-      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null })
+      vendor:now?.id ?? null, models:vendors.map((v, i) => ({ id:v.id, name:v.name, ready:!!ready[i] })), levels:thinkingLevels.filter(l => now?.levels[l]), voice:(await listener())?.id ?? null, ...trial && { trial:now === trial && left ? trialState(left) : null } })
   }
   const pushPermissions = async () => {
     const state = await ctx.get('cuaAccess')?.systemStatus().catch(() => undefined)
@@ -597,7 +628,7 @@ export function apply(ctx: Context) {
   const speech = () => panel.send({ type:'speech', on:!!ctx.get('speechToText') })
   ctx.inject(['speechToText'], () => { speech(); void pushState() })
   // A panel that asked before DSH's credentials were up gets the real answer.
-  ctx.inject(['credentials'], () => void pushState())
+  ctx.inject(['credentials'], () => { void refresh(); void pushState() })
   ctx.inject(['cuaAnimationPreference'], scope => {
     animations()
     scope.effect(() => scope.cuaAnimationPreference.onChange(animations))

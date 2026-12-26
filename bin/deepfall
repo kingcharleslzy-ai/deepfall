@@ -78,14 +78,17 @@ run)
   # appear in an argument; a vendor without one is skipped (44: no such item),
   # and with none at all the panel still opens, to take one.
   dev=$(devdir)
+  # The trial's relay, in official packages only: without it a stored pass is not read either.
+  trial=$(plutil -extract DeepfallTrialURL raw -o - "${self%/bin/*}/lib/panel-bundle/Contents/Info.plist" 2>/dev/null)
+  case "$trial" in https://*) ;; *) trial="" ;; esac
   exec env -i HOME="$HOME" USER="$USER" LOGNAME="$LOGNAME" TMPDIR="$TMPDIR" LANG=zh_CN.UTF-8 \
     ${dev:+DEVELOPER_DIR=$dev} PATH="$node:/usr/bin:/bin:/usr/sbin:/sbin" \
     DSH_HOME="$home" DSH_AGENTS_HOME="$home/agents" DEEPFALL_CREDENTIALS_PATH="$credentials" \
-    DEEPFALL_SKILLS="${self%/bin/*}/skills" \
+    DEEPFALL_SKILLS="${self%/bin/*}/skills" ${trial:+DEEPFALL_TRIAL_URL="$trial"} \
     /bin/sh -c 'pgrep -qf "$2 --profile deepfall" && { echo "$3"; exit 0; }
       mkdir -p "$DSH_AGENTS_HOME" || exit 1
       [ -n "$1" ] && { k="$(security find-generic-password -s "$1" -w)"; case $? in 0) export DEEPSEEK_API_KEY="$k";; 44) ;; *) exit 1;; esac; }
-      for v in openai:OPENAI gemini:GEMINI kimi:KIMI kimi-intl:KIMI_INTL; do
+      for v in openai:OPENAI gemini:GEMINI kimi:KIMI kimi-intl:KIMI_INTL ${DEEPFALL_TRIAL_URL:+trial:TRIAL}; do
         k="$(security find-generic-password -s "app.deepfall.api-key.${v%:*}" -w 2>/dev/null)" && export "DEEPFALL_${v#*:}_API_KEY=$k"
       done; unset k
       exec node "$2" --profile deepfall' sh "$DEEPFALL_KEYCHAIN_SERVICE" "$bin" "$(say "Deepfall 已在运行。" "Deepfall is already running.")"
@@ -170,7 +173,7 @@ uninstall)
     done
     rm -f "$plist" || exit 1
     defaults delete app.deepfall.panel 2>/dev/null
-    for v in "" .openai .gemini .kimi .kimi-intl; do
+    for v in "" .openai .gemini .kimi .kimi-intl .trial; do
       while security delete-generic-password -s "app.deepfall.api-key$v" >/dev/null 2>&1; do :; done
     done
     say "已停止后台，删除了 Deepfall 的数据和专用钥匙串条目；日常 DSH 没有改动。" "Deepfall is stopped, and its data and keychain items are deleted. DSH itself wasn't touched."
@@ -191,7 +194,7 @@ office)
   install) ;;
   *) say "用法：deepfall office install | uninstall" "Usage: deepfall office install | uninstall" >&2; exit 2 ;;
   esac
-  unset DEEPSEEK_API_KEY DEEPFALL_OPENAI_API_KEY DEEPFALL_GEMINI_API_KEY DEEPFALL_KIMI_API_KEY DEEPFALL_KIMI_INTL_API_KEY
+  unset DEEPSEEK_API_KEY DEEPFALL_OPENAI_API_KEY DEEPFALL_GEMINI_API_KEY DEEPFALL_KIMI_API_KEY DEEPFALL_KIMI_INTL_API_KEY DEEPFALL_TRIAL_API_KEY
   dev=$(devdir); [ -z "$dev" ] || export DEVELOPER_DIR="$dev"
   fail() { say "没装好：$1。日志：$olog" "It didn't install. $2. Log: $olog"; rm -rf "$part"; exit 1; }
   mkdir -p "$home/logs" && rm -rf "$part" && mkdir -p "$part/py" || fail "建不了文件夹 $part" "Couldn't make the folder $part"

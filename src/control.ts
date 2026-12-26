@@ -21,7 +21,7 @@ import type { ToolExecutionToken, ToolRunContext, ToolStep } from '@deepseek-ai/
 import { appNames, discover, helpers, dropHelpers, named, program, type Front } from './desktop.ts'
 import { instant, knownId, tentative, type Instant } from './instant.ts'
 import { join, lang, tongue, tr } from './lang.ts'
-import { complaint, faultOf, vendorOf, vendors } from './model.ts'
+import { complaint, faultOf, trial, vendorOf, vendors } from './model.ts'
 import { refusal, type Blocklist, type Known } from './blocklist.ts'
 import { expLog, expOn } from './exp-log.ts'
 import { closedTail, pick, snapshot, teachGate, unmark, type Mark, type Teach } from './teach.ts'
@@ -684,6 +684,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
   // Waiting for the vendor, and at work again.
   const hold = (s: Control, text: string) => { show(s, 'active', text); trace(s.agent, { beat: text }) }
   const resume = (s: Control) => { show(s, 'active', working(s.agent.model.current())); trace(s.agent, { beat: s.said ?? tr('正在处理…') }) }
+  const onTrial = (s: Control) => !!trial && vendorOf(s.agent.model.current()) === trial
   // A vendor out of reach is given up after about half a minute: all DSH's attempts when each is refused at once, three when each waits Node's 10 s.
   const reach = 25_000
   // DSH's retry goes by this code and this wait: a rate limit is waited out, an empty account or a request too large for it is not.
@@ -702,6 +703,9 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
   // A failed task in the user's words: the vendor's own reason where it gave one.
   const failed = (agent: Agent, error?: LlmFailure) => {
     const model = agent.model.current(), vendor = vendorOf(model), { fault, wait } = error ? faultOf(error) : {}
+    // One of the relay's codes nobody is told about means this package and the relay disagree on what a request holds.
+    const code = !fault && /"code":\s*"(trial_\w+)"/.exec(error?.message ?? '')?.[1]
+    if (code) console.warn('Deepfall 试用请求没被接受：' + code)
     // The DeepSeek sign-in has no key to complain about.
     return vendor && fault && (fault !== 'key' || vendor.routes.some(r => r.provider === model!.provider && r.key))
       ? join(complaint(vendor, { fault, wait }), tr('这次先停在这儿。')) : tr('这次没做完，中途出了岔子。你看下做到哪了，再让我接着来。')
@@ -1424,10 +1428,10 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       if (s.step.started) s.step.started += delayMs
       expLog('rate-limit', { delayMs })
       // A second's wait is over before it is read.
-      if (delayMs > 1500) { s.step.waiting = true; hold(s, tr('{模型} 嫌请求太密，等 {秒} 秒接着做。', { 模型: vendorOf(s.agent.model.current())?.brand ?? '', 秒: Math.ceil(delayMs / 1000) })) }
+      if (delayMs > 1500) { s.step.waiting = true; hold(s, tr(onTrial(s) ? '试用这会儿有点挤，等 {秒} 秒接着做。' : '{模型} 嫌请求太密，等 {秒} 秒接着做。', { 模型: vendorOf(s.agent.model.current())?.brand ?? '', 秒: Math.ceil(delayMs / 1000) })) }
     }
     // This one stays through the next attempts, until one is answered.
-    if (event.type === 'llm/retry' && s.step?.away) hold(s, tr('连不上 {公司}，再试一下…', { 公司: vendorOf(s.agent.model.current())?.company ?? '' }))
+    if (event.type === 'llm/retry' && s.step?.away) hold(s, tr(onTrial(s) ? '连不上试用服务器，再试一下…' : '连不上 {公司}，再试一下…', { 公司: vendorOf(s.agent.model.current())?.company ?? '' }))
     if (event.type === 'llm/retry-started' && s.step?.waiting) {
       delete s.step.waiting
       resume(s)
