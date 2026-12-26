@@ -46,7 +46,8 @@ namespace Deepfall
         // The card with its shadow margin, scaled whole by the panel's size (#618): WPF lays text and icons out again at that size.
         readonly Grid shell = new Grid();
         string breath = "";
-        bool warned;
+        // The notice is a problem's; the notice is a finished task's receipt, gone after two seconds.
+        bool warned, receipt;
         Tray? tray;
         Settings? settings;
         Voice? voice;
@@ -153,7 +154,7 @@ namespace Deepfall
             // Beside the pet, a card that grows or moves to another monitor's scale is placed again; one with nothing left to show goes.
             SizeChanged += (_, __) => Anchor();
             Deactivated += (_, __) => Render();
-            finished.Tick += (_, __) => { finished.Stop(); if (notice == "已完成") { notice = null; Render(); } };
+            finished.Tick += (_, __) => { finished.Stop(); if (receipt && notice != null) { notice = null; Render(); } };
             tick.Tick += (_, __) => Render();
             host.Message += OnMessage;
             host.Failed += text => { Down(); Say(text + " 可在托盘菜单里点「重启后台」。", true); Prep = text; settings?.Prep(); };
@@ -336,9 +337,9 @@ namespace Deepfall
                     Render();
                     break;
                 case "reply": if (text.Length > 0) ShowReply(text, false); else if (m["stopped"]?.Value<bool>() == true) Say("已停下。"); break;
-                case "done": Say("已完成"); break;
-                // A session that never opened (no key, no account) leaves nothing running, as the Mac panel takes it.
-                case "error": if (detail.StartsWith("连接 ") && detail.EndsWith("…")) phase = "off"; ShowReply(text, true); break;
+                case "done": Say("已完成"); receipt = true; break;
+                // A session that never opened (no key, no account), as the host marks it, leaves nothing running.
+                case "error": if (m["connecting"]?.Value<bool>() == true) phase = "off"; ShowReply(text, true); break;
                 case "unsent": if (input.Text.Length == 0) input.Text = text; Say("这句没发出去，还在输入框里。", true); break;
                 case "voice":
                     if ((string?)m["id"] != pending || voice == null || !IsVisible) return;
@@ -374,7 +375,7 @@ namespace Deepfall
             }
         }
 
-        void Say(string text, bool warn = false) { notice = text; warned = warn; Render(); }
+        void Say(string text, bool warn = false) { notice = text; warned = warn; receipt = false; Render(); }
         void ShowReply(string text, bool warn) { reply.Text = text; Look.Use(reply, Control.ForegroundProperty, warn ? Look.Warm : Look.Text); reply.Visibility = Visibility.Visible; Render(); }
         void Render()
         {
@@ -385,7 +386,8 @@ namespace Deepfall
             }
             stop.Visibility = Working ? Visibility.Visible : Visibility.Collapsed;
             Look.Use(mic, Control.ForegroundProperty, voice != null ? Look.Listen : Look.Dim);
-            var listening = pending != null ? "识别中" : voice == null ? null : !voice.Ready ? "准备中…" : voice.Gate.Speaking ? "在听你说…" : "正在听";
+            var opening = pending == null && voice?.Ready == false;   // the microphone, not giving sound yet
+            var listening = pending != null ? "识别中" : voice == null ? null : opening ? "准备中…" : voice.Gate.Speaking ? "在听你说…" : "正在听";
             var aside = yieldId != null ? (yields >= 4 ? "等你忙完，在托盘点「继续任务」" : "你先忙，停手几秒我接着弄") : null;
             var busy = Working || phase == "paused";
             var t = (int)(clock.Elapsed.TotalSeconds - (started ?? 0));
@@ -399,7 +401,7 @@ namespace Deepfall
             Look.Use(dot, Shape.FillProperty, fill);
             dot.Effect = fill == Look.Listen ? glow : null;
             glow.Color = Look.Of(Look.Listen);
-            var mode = listening == "准备中…" ? "ready" : pending != null || (busy && listening == null && aside == null && notice == null && phase == "active") ? "busy" : voice?.Gate.Speaking == true ? "voice" : "";
+            var mode = opening ? "ready" : pending != null || (busy && listening == null && aside == null && notice == null && phase == "active") ? "busy" : voice?.Gate.Speaking == true ? "voice" : "";
             if (mode != breath) { breath = mode; Look.Breathe(dot, mode == "ready" ? 1.2 : mode == "busy" ? 0.9 : mode == "voice" ? 0.45 : 0); }
             statusRow.Visibility = status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             more.Visibility = statusRow.Visibility == Visibility.Visible || reply.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
