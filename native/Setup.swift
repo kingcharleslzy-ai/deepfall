@@ -80,6 +80,8 @@ final class Setup: ObservableObject {
     @Published var fresh = Set<String>()
     // A check under way or refused, by vendor id; a refused replacement leaves the stored key as it is.
     @Published var checks = [String: Key]()
+    // The latest check of each vendor id: an earlier one, or one from before its key was deleted, saves nothing.
+    private var asking = [String: Int]()
     func key(_ v: Vendor) -> Key { checks[v.id] ?? (saved.contains(v.id) ? .saved : .none) }
     // The host's last `state`. Without `models` it is an older host, which knows DeepSeek only.
     @Published var host = [String: Any]() { didSet { tell() } }
@@ -275,12 +277,14 @@ final class Setup: ObservableObject {
             checks[v.id] = .rejected("这不像 \(v.company) 的 Key，请完整复制后再粘贴。"); return
         }
         checks[v.id] = .checking
+        let turn = asking[v.id, default: 0] + 1
+        asking[v.id] = turn
         var request = URLRequest(url: URL(string: v.list)!, timeoutInterval: 12)
         request.setValue(v.header == "Authorization" ? "Bearer " + value : value, forHTTPHeaderField: v.header)
         URLSession(configuration: .ephemeral).dataTask(with: request) { [weak self] body, response, _ in
             let refused = Setup.refusal(v, (response as? HTTPURLResponse)?.statusCode ?? 0, body)
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.asking[v.id] == turn else { return }
                 if let refused { self.checks[v.id] = .rejected(refused); return }
                 guard Setup.run("/usr/bin/security", ["-i"], input: "add-generic-password -U -a Deepfall -s \(v.item) -w \"\(value)\"\n") == 0 else {
                     self.checks[v.id] = .rejected("钥匙串没有保存成功，请再试一次。"); return
@@ -291,13 +295,34 @@ final class Setup: ObservableObject {
                 if v.id == "deepseek" { self.account = "key" }
                 // One Kimi side at a time: the host takes the address of whichever key is there.
                 for other in Setup.vendors where other.maker == v.maker && other.id != v.id && self.saved.contains(other.id) {
-                    while Setup.run("/usr/bin/security", ["delete-generic-password", "-s", other.item]) == 0 {}
-                    self.saved.remove(other.id)
-                    self.fresh.remove(other.id)
+                    self.erase(other)
                 }
             }
         }.resume()
     }
+    // False when the keychain keeps the item.
+    @discardableResult private func erase(_ v: Vendor) -> Bool {
+        while Setup.run("/usr/bin/security", ["delete-generic-password", "-s", v.item]) == 0 {}
+        guard Setup.run("/usr/bin/security", ["find-generic-password", "-s", v.item]) != 0 else { return false }
+        saved.remove(v.id)
+        fresh.remove(v.id)
+        return true
+    }
+    // Deletes this vendor's key only; the host lets go of it at the restart that follows.
+    func drop(_ v: Vendor) -> Bool {
+        asking[v.id, default: 0] += 1
+        guard erase(v) else { checks[v.id] = .rejected("钥匙串没有删成功，请再试一次。"); return false }
+        checks[v.id] = nil
+        // DeepSeek goes back to the source the login item has, so a key stored over the daily login leaves that login in use.
+        if v.id == "deepseek" {
+            if account == "key", Setup.agent["DEEPFALL_KEYCHAIN_SERVICE"] != Setup.service { account = dailyLogin ? "daily" : nil }
+            moved = false
+        }
+        if wanted == v.maker, !connected(v.maker) { wanted = nil }
+        return true
+    }
+    // Nothing left to work with, the daily login the running host uses included.
+    var bare: Bool { !Setup.vendors.contains { connected($0.maker) } && !(ready("deepseek") && host["keychain"] as? Bool != true) }
     // Why a check failed, or nil for a good key: 402 and 429 are a valid key with no balance or at its limit.
     // Google answers a wrong key with 400 and a reason; a region a company does not serve is no fault of the key.
     static func refusal(_ v: Vendor, _ status: Int, _ body: Data?) -> String? {

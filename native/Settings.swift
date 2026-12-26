@@ -110,8 +110,8 @@ final class Settings: NSObject, ObservableObject, NSWindowDelegate {
     }
     // The host closes its session first and answers `restart`; writing the login
     // item then restarts it with the chosen account, and the new panel reopens here.
-    func restart(_ pane: Pane? = .account) {
-        busy = "正在重启后台…"
+    func restart(_ pane: Pane? = .account, saying: String = "正在重启后台…") {
+        busy = saying
         if let pane { UserDefaults.standard.set(pane.rawValue, forKey: "settings.reopen") }
         app.emit("restart")
     }
@@ -363,6 +363,7 @@ struct SettingsView: View {
             if v.maker == "kimi" { KimiSide(setup: setup) }
             HStack {
                 KeyField(setup: setup, vendor: v, prompt: "粘贴 \(v.name) 的 Key（⌘V）").id(v.id)
+                if setup.saved.contains(v.id) { Button("删除密钥") { drop(v) }.disabled(!model.busy.isEmpty) }
             }
             KeyLine(key: key, company: v.company, saved: setup.fresh.contains(v.id) ? "Key 已存入钥匙串，重启后台后生效" : "Key 已存入钥匙串")
             VendorLinks(vendor: v)
@@ -390,9 +391,15 @@ struct SettingsView: View {
     }
     var origin: some View { LabeledContent("当前来源") { Text(model.source).foregroundStyle(whaleBlue) } }
     // Another company's key leaves the login item's DeepSeek account as it is.
-    func restart(_ v: Setup.Vendor) {
+    func restart(_ v: Setup.Vendor, saying: String = "正在重启后台…") {
         if v.id != "deepseek", !setup.moved { setup.keepAccount = true }
-        model.restart()
+        model.restart(saying: saying)
+    }
+    // Deleting leaves the DeepSeek account as the login item has it.
+    func drop(_ v: Setup.Vendor) {
+        guard setup.drop(v) else { return }
+        if v.id == "deepseek" { setup.keepAccount = true }
+        restart(v, saying: "密钥已删除。" + (setup.bare ? "一把 Key 都没有了，重启后在这页填一把就能用。" : "正在重启后台…"))
     }
     func standing(_ v: Setup.Vendor) -> String {
         if setup.using == v.id { return "正在用 " + (setup.model(v.maker) ?? v.name) }
