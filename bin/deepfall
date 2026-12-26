@@ -1,7 +1,12 @@
 #!/bin/sh
 # Deepfall's own headless DSH host: run | install | start | stop | uninstall [--all] | status, and office install | uninstall.
 # install.sh also calls `animator <Deepfall.app>`. Every path can be overridden from the environment.
-# Every line shown is in Chinese, or in English with DEEPFALL_LANG=en, which Deepfall.app sets for its own language.
+# Every line shown is in Chinese, or in English with DEEPFALL_LANG=en. Unset, as in a terminal, it is the language chosen in
+# Deepfall's settings (native/Lang.swift).
+if [ -z "${DEEPFALL_LANG:-}" ]; then
+  DEEPFALL_LANG=$(defaults read app.deepfall.panel lang 2>/dev/null) || DEEPFALL_LANG=zh
+  [ "$DEEPFALL_LANG" != system ] || case $({ defaults read app.deepfall.panel AppleLanguages || defaults read -g AppleLanguages; } 2>/dev/null | sed -n '2s/[ "]*//p') in zh*|yue*|wuu*) ;; *) DEEPFALL_LANG=en ;; esac
+fi
 say() { if [ "${DEEPFALL_LANG:-}" = en ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 home="${DEEPFALL_HOME:-$HOME/Library/Application Support/Deepfall/home}"
 host="${DEEPFALL_HOST:-$HOME/Library/Application Support/Deepfall/host}"

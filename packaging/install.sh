@@ -18,6 +18,7 @@
 # Wrapped in a function so `curl | sh` reads the whole script before running it.
 main() {
 set -eu
+export DEEPFALL_LANG="${DEEPFALL_LANG:-zh}" # bin/deepfall answers in the same language
 say() { if [ "${DEEPFALL_LANG:-}" = en ]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
 repo="${DEEPFALL_REPO:-https://github.com/kingcharleslzy-ai/deepfall}"
 root="$HOME/Library/Application Support/Deepfall"

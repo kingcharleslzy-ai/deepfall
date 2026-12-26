@@ -242,7 +242,7 @@ macOS (`launchd`) keeps Deepfall's background process, started through the signe
 | `deepfall uninstall` | Removes the login item |
 | `deepfall uninstall --all` | Full uninstall: stops the background process, removes the login item, Deepfall's data folder and its own keychain item. Your everyday DSH is left alone |
 
-These answer in Chinese unless `DEEPFALL_LANG=en` is set.
+These answer in the language Deepfall is set to; put `DEEPFALL_LANG=en` or `DEEPFALL_LANG=zh` in front to pick the other.
 
 **Uninstall**　The easiest way is About & uninstall › **Uninstall everything…** in the settings window: it stops the background process, removes the login item, Deepfall's data and its own keychain item, and moves the app to the Trash. From the command line, run `deepfall uninstall --all`, then drag `Deepfall.app` to the Trash.
 
