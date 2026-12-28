@@ -1,6 +1,7 @@
 // SayHand 45bf1f4 (MIT), idea only. DSH replaces tools on every program, even for retained apps.
 import { win, winRowId } from './win.ts'
-export const rest = process.env.DEEPFALL_REST === '1'
+export const speedup = (name: string) => process.env.DEEPFALL_ALL === '1' || process.env['DEEPFALL_' + name] === '1'
+export const rest = speedup('REST')
 export const watch = rest ? String.raw`{
   const select = cua.getApp, clock = setTimeout, dirty = new Set()
   const plain = tree => (tree.startsWith("{") ? JSON.parse(tree).tree : tree).replace(${winRowId}, "$1").replace(/^The focused UI element is \d+ /gm, "")

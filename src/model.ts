@@ -11,6 +11,7 @@ import { BlockList, isIP } from 'node:net'
 import * as z from 'zod/mini'
 import type { ZodType } from 'zod'
 import { tr } from './lang.ts'
+import { speedup } from './rest.ts'
 
 export const thinkingLevels = ['auto', 'off', 'low', 'medium', 'high'] as const
 export type Thinking = typeof thinkingLevels[number]
@@ -41,7 +42,7 @@ export type Vendor = {
 const own: readonly Vendor[] = [
   { id: 'deepseek', name: 'DeepSeek Flash', short: 'Flash', brand: 'DeepSeek', company: 'DeepSeek', model: 'deepseek-flash', search: true,
     voice: { by: 'deepseek' }, pay: 'DeepSeek 平台（platform.deepseek.com）',
-    levels: { auto: 'low', off: 'off', low: 'low', medium: 'high', high: 'max' }, images: { hold: 64, keep: 4 },
+    levels: { auto: 'low', off: 'off', low: 'low', medium: 'high', high: 'max' }, images: { hold: speedup('LEAN') ? 16 : 64, keep: 4 },
     routes: [{ provider: 'deepseek-official', url: 'https://api.deepseek.com/anthropic', key: 'DEEPSEEK_API_KEY', plugin: '@deepseek-ai/dsh-llm-deepseek-api-key' },
       { provider: 'deepseek-account', url: 'https://api.deepseek.com/anthropic', plugin: '@deepseek-ai/dsh-llm-deepseek-account' }] },
   // 1,500 images and 512 MB a request. Each one is uploaded again every step, so far fewer are held: 10 MB on a 4K screen.
