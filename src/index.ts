@@ -30,6 +30,7 @@ import { tryCustom } from './custom.ts'
 import { teachRules } from './teach.ts'
 import { lang, setLang, settle, tongue, tr } from './lang.ts'
 import { appId, dropHelpers, guidance, helpers } from './desktop.ts'
+import { watch } from './rest.ts'
 import { win, winHelpers } from './win.ts'
 
 export { followLanguage } from './lang.ts'
@@ -723,7 +724,7 @@ export function apply(ctx: Context) {
   // DSH runs the initializer once per new program environment, including after a stop or a crash.
   ctx.inject(['cuaPrograms'], scope => {
     scope.effect(() => scope.cuaPrograms.registerExtension({
-      initializer: helpers + (win ? winHelpers : dropHelpers),
+      initializer: helpers + (win ? winHelpers : dropHelpers) + watch,
       tool: {
         name: 'df_app_id', description: 'Resolve an installed app name.',
         parameters: { type: 'object', required: ['name'], properties: { name: { type: 'string' } } },

@@ -3,6 +3,7 @@
 import type { Known } from './blocklist.ts'
 import { absentTail, closedTail } from './teach.ts'
 import { win } from './win.ts'
+import { rest } from './rest.ts'
 
 const officeRule = win
   ? "对已打开或点名的 docx、xlsx、pptx 批量改、排版、算公式或汇总时，先 Ctrl+S 存盘并关掉该文档，pwsh 里用 $env:PYTHONUTF8=1; $env:PYTHONPATH=$env:DSH_OFFICE_LIB; @'\n脚本\n'@ | & $env:DSH_OFFICE_PYTHON - 一次改完，末尾用 dfoffice.show(路径) 打印真实内容，再 Ctrl+O 重开。"
@@ -303,7 +304,7 @@ var dfPasteFile = async (app, path, as = "file") => {
 var dfSettle = async (read, cap) => {
   const end = Date.now() + cap
   for (let i = 0; ; i++) {
-    await new Promise(r => setTimeout(r, i ? 130 : 100))
+    await new Promise(r => setTimeout(r, i ? 130 : ${rest ? 55 : 100}))
     if (await read(i)) return true
     if (Date.now() + 130 >= end) return false
   }
