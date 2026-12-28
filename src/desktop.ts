@@ -3,7 +3,7 @@
 import type { Known } from './blocklist.ts'
 import { absentTail, closedTail } from './teach.ts'
 import { win } from './win.ts'
-import { rest } from './rest.ts'
+import { rest, speedup } from './rest.ts'
 
 const officeRule = win
   ? "对已打开或点名的 docx、xlsx、pptx 批量改、排版、算公式或汇总时，先 Ctrl+S 存盘并关掉该文档，pwsh 里用 $env:PYTHONUTF8=1; $env:PYTHONPATH=$env:DSH_OFFICE_LIB; @'\n脚本\n'@ | & $env:DSH_OFFICE_PYTHON - 一次改完，末尾用 dfoffice.show(路径) 打印真实内容，再 Ctrl+O 重开。"
@@ -61,6 +61,8 @@ const windowTargets = String.raw`
 // DSH starts each program with an empty process.env, so the DEVELOPER_DIR that
 // bin/deepfall sets on a Mac without the command line tools is handed back here:
 // python3 and the other stubs a program spawns then fail at once, with no install dialog.
+const firstTree = 'dfFind(win, words, 12000)' + (win ? '' : '.catch(() => "")')
+const firstShot = 'win.getScreenshot().catch(() => undefined)'
 export const helpers = (process.env.DEVELOPER_DIR ? 'process.env.DEVELOPER_DIR = ' + JSON.stringify(process.env.DEVELOPER_DIR) : '') + String.raw`
 // One rule for the front (#574): an app a program's getApp starts comes forward once, through DSH's own activate
 // and its keyboard-quiet wait; an app already running stays in the background. A pid is always a running app, and
@@ -194,8 +196,9 @@ var dfDiscover = async (head, aliases, front, order, words, teach, last) => {
   const win = await app.getWindow(pick.windowId)
   // Teaching only looks: the whole tree with frames, which the host turns into a numbered digest.
   if (teach) return inspect(await win.getAccessibilityTree({ details: true, maxElements: 400 })), { app, win }
-  const brief = await dfFind(win, words, 12000)${win ? '' : '.catch(() => "")'}
-  const shot = await win.getScreenshot().catch(() => undefined)
+  ${speedup('PARALLEL') ? `const [brief, shot] = await Promise.all([${firstTree}, ${firstShot}])`
+    : `const brief = await ${firstTree}
+  const shot = await ${firstShot}`}
   inspect("dfApp = 应用「" + match.displayName + "」的对象，dfWin = 窗口 " + pick.windowId + " 的对象，均可直接调用。标题「" + pick.title.slice(0, 100) + "」。" + (pc || targets.length === 1 ? "" :
     "只读了前窗。若指的是别的窗口，用 dfWin = await dfApp.getWindow(id) 切换：" + JSON.stringify(list)), brief || "控件树不可读。")
   if (shot) inspect(shot)
