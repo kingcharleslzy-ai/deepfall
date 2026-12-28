@@ -24,8 +24,26 @@ import { join, lang, tongue, tr } from './lang.ts'
 import { complaint, faultOf, trial, vendorOf, vendors } from './model.ts'
 import { refusal, type Blocklist, type Known } from './blocklist.ts'
 import { expLog, expOn } from './exp-log.ts'
-import { absentTail, closedTail, pick, snapshot, teachGate, unmark, type Mark, type Teach } from './teach.ts'
+import { absentTail, closedTail, GUIDE_TOOL, guidePlan, pick, snapshot, teachGate, unmark, type GuideState, type Mark, type Teach } from './teach.ts'
 import { win, winCwd, winKilling, winLaunching, winOpen, winPick, winRowId, winScripting } from './win.ts'
+import { debugLog, debugJson } from './debug-log.ts'
+
+// Readable full trace for the Markdown debug log: text blocks verbatim, image/base64 placeholders,
+// CUA trees included, and any structured value printed as JSON.
+function debugResultText(result: any): string {
+  const parts: string[] = []
+  if (result?.isError && result.error?.message) parts.push(`错误：${String(result.error.message)}`)
+  for (const block of Array.isArray(result?.content) ? result.content : []) {
+    if (block?.type === 'text') parts.push(String(block.text ?? ''))
+    else if (block?.type === 'image') parts.push(`[图片 ${block.mimeType ?? block.mime ?? ''}${block.data ? `, ${String(block.data).length} base64 chars` : ''}]`)
+  }
+  const value = result?.value
+  if (value && typeof value === 'object') {
+    if (typeof (value as { tree?: unknown }).tree === 'string') parts.push(`tree:\n${(value as { tree: string }).tree}`)
+    else parts.push(debugJson(value))
+  } else if (value !== undefined && !parts.some(p => !p.startsWith('错误：'))) parts.push(debugJson(value))
+  return parts.join('\n\n')
+}
 
 declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap { 'deepfall-notice': { kind: 'deepfall-notice', form: 'notice', summary: string } }
@@ -117,6 +135,8 @@ type Control = {
   encodingHintSent?: boolean
   // Set for a teaching session (受理时锁定), which only looks.
   teach?: Teach
+  // Every session can turn the latest window read into a guide overlay; teaching also sees the numbered digest.
+  guide?: GuideState
 }
 
 const keyboard = new Set<CuaOperation['method']>(['pressKey', 'sendKeyEvent', 'typeText', 'paste'])
@@ -124,6 +144,19 @@ const keyboard = new Set<CuaOperation['method']>(['pressKey', 'sendKeyEvent', 't
 // They are not a user instruction and have no "remove from queue" button.
 const queued = (agent: Agent) => agent.inbox.nextTurn.length > 0 ||
   agent.inbox.nextStep.some(message => message.source.kind === 'user')
+// Continuous voice recognition can submit two fragments before the first turn has claimed its input.
+// DSH keeps those fragments queued; cancelling a turn with keepInbox returns even more. A new direct
+// instruction supersedes all of that stale queued input, so discard it before readiness checks/redirect.
+export function clearQueuedInput(agent: Agent): number {
+  const inbox = agent.inbox as typeof agent.inbox & { clear?: () => void }
+  const count = inbox.nextTurn.length + inbox.nextStep.length
+  if (count === 0) return 0
+  if (typeof inbox.clear === 'function') inbox.clear()
+  else {
+    for (const message of [...inbox.nextTurn, ...inbox.nextStep]) inbox.remove(message.id)
+  }
+  return count
+}
 const pending = '还有条旧指令在排队，先把它移出队列再继续。'
 // A one-tap action is only ever a new task, never a redirect or continuation.
 export class Unsent extends Error { constructor() { super(tr('手上还有事，这个快捷动作没发出去。')) } }
@@ -272,11 +305,11 @@ export const argText = () => {
 const beats: Record<string, string> = { click: '正在点击…', drag: '正在拖动…', invoke: '正在点击…', performAction: '正在点击…',
   typeText: '正在输入文字…', setValue: '正在输入文字…', paste: '正在粘贴…', pressKey: '正在按键…', sendKeyEvent: '正在按键…',
   scroll: '正在滚动…', screenshot: '正在看屏幕…', getState: '正在读窗口…', activate: '正在切换应用…', show: '正在打开应用…',
-  launchApp: '正在打开应用…', bash: '正在执行命令…', pwsh: '正在执行命令…', read: '正在读文件…', edit: '正在改文件…', web_search: '正在搜索…', web_fetch: '正在打开网页…' }
+  launchApp: '正在打开应用…', bash: '正在执行命令…', pwsh: '正在执行命令…', read: '正在读文件…', edit: '正在改文件…', web_search: '正在搜索…', web_fetch: '正在打开网页…', guide_screen: '正在画屏幕引导…' }
 // The same steps by kind (#586): keys, pointer, code and commands, looking, the web, files. Opening or switching apps has none.
 export const acts: Record<string, ActionKind> = { click: 'point', drag: 'point', invoke: 'point', performAction: 'point', scroll: 'point',
   typeText: 'type', setValue: 'type', paste: 'type', pressKey: 'type', sendKeyEvent: 'type', screenshot: 'draw', getState: 'draw', read_image: 'draw',
-  bash: 'code', pwsh: 'code', document_render: 'code', document_convert: 'code', document_recalculate: 'code', web_search: 'web', web_fetch: 'web', read: 'carry', edit: 'carry' }
+  bash: 'code', pwsh: 'code', document_render: 'code', document_convert: 'code', document_recalculate: 'code', web_search: 'web', web_fetch: 'web', read: 'carry', edit: 'carry', guide_screen: 'draw' }
 export const programBeat = (code: string): [string, ActionKind?] => /\bdfOpen\(/.test(code) ? ['正在打开应用…'] : /\bdfDialog\(/.test(code) ? ['正在填文件面板…', 'carry'] :
   /\bdfMenu\(/.test(code) ? ['正在点菜单…', 'point'] : /\bdfPasteFile\(/.test(code) ? ['正在粘贴文件…', 'carry'] : ['正在执行操作代码…', 'code']
 // A heartbeat's fields for the pet: the step's kind, and the rectangle of the window last addressed while it is known.
@@ -388,9 +421,9 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     // A task that used the desktop and ended well, its last input confirmed, earns the pet's one-off cheer with its reply too.
     const cheer = phase === 'ready' && !done && !s.failure && !!reply && !s.teach && !!s.tally && !s.tally.unconfirmed
     if (done) expLog('receipt', { inputs: s.tally?.inputs ?? 0, errors: s.tally?.errors ?? 0, held })
-    // A teaching answer's frame follows its reply once, only when the turn ended well.
-    const mark = phase === 'ready' && !s.failure ? s.teach?.mark : undefined
-    if (phase !== 'active') delete s.teach?.mark
+    // A guide plan follows its reply once, only when the turn ended well (in ordinary and teaching sessions alike).
+    const mark = phase === 'ready' && !s.failure ? s.guide?.mark : undefined
+    if (phase !== 'active') delete s.guide?.mark
     // Closing an idle session interrupts nothing, so it is no pause to report; one that will not settle still is.
     if (s.closing === 'idle' && (phase === 'stopping' || phase === 'paused')) return
     notify(s.agent, s.view, held ? tr(unconfirmed) : reply, held || (reply && s.failure) ? 'error' : done ? 'done' : cheer ? 'cheer' : undefined, mark)
@@ -488,7 +521,8 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     if (action === 'start') {
       if (current) throw new Error(tr('另一边还开着电脑操作，先把那边关掉。'))
       checkReady(agent)
-      current = { agent, revision: 0, focus: new Map(), selectors: new Map(), windows: new Map(), teach: text === 'teach' ? { pids: new Set(), n: 0, gen: 0 } : undefined,
+      current = { agent, revision: 0, focus: new Map(), selectors: new Map(), windows: new Map(), guide: { n: 0, gen: 0 },
+        teach: text === 'teach' ? { pids: new Set(), apps: new Set() } : undefined,
         view: { phase: 'ready', detail: tr('输入指令，按回车开始。') } }
       if (text === 'auto') current.auto = { requests: 0 }
       notify(agent, current.view)
@@ -497,6 +531,20 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     const s = current
     if (!s || s.agent !== agent) throw new Error(tr('这边还没开始，先发一句要做什么。'))
     if (only && (action !== 'submit' || s.view.phase !== 'ready' || s.next || s.yieldId || s.continuation || queued(agent))) throw new Unsent()
+    // Every fresh user submit supersedes older queued fragments (especially rapid continuous-voice
+    // submits). Without this, those fragments stay in inbox.nextTurn forever and every later submit
+    // fails checkReady with "还有条旧指令在排队".
+    let abandoned = 0
+    if (action === 'submit') {
+      abandoned = clearQueuedInput(agent)
+      if (abandoned) debugLog('清理排队指令', `新指令到达前移除 ${abandoned} 条旧输入`)
+      // A previous redirect left us "paused" only because those fragments blocked readiness. With the
+      // stale queue gone the newest complete sentence starts normally instead of as a fake redirect.
+      if (s.view.phase === 'paused' && abandoned > 0 && !s.deadline && !s.failure && !s.cleanup && !s.yieldId) {
+        delete s.next
+        show(s, 'ready', tr('输入指令，按回车开始。'))
+      }
+    }
     // A submit outside ready redirects: busy through its stop until the follow-up runs.
     s.next = action === 'submit' && s.view.phase !== 'ready'
     s.closing = action !== 'disable' ? undefined : s.view.phase === 'ready' && agent.status === 'idle' ? 'idle' : 'busy'
@@ -533,6 +581,10 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     if (action === 'disable') {
       forget(s)
     } else if (action === 'redirect') {
+      // cancel(keepInbox) can return an un-opened turn that was still being claimed. It belongs to
+      // the superseded instruction, not the new redirect, so clear one final time after halt drained.
+      const returned = clearQueuedInput(agent)
+      if (returned) debugLog('清理排队指令', `改口停稳后移除 ${returned} 条被退回的旧输入`)
       checkReady(agent)
       const message = createUserMessage({
         source: { kind: 'user' },
@@ -580,7 +632,9 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       delete s.deadline
       delete s.outcome
       delete s.reply
-      delete s.teach?.snap
+      delete s.guide?.snap
+      delete s.guide?.plan
+      delete s.guide?.mark
       delete s.aim
       delete s.used
       // DSH preserves message identity through the inbox. Never quote the
@@ -1179,12 +1233,12 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     const s = current
     // A program that read the window in a teaching session shows the model the newest numbered digest, no tree or frame;
     // the opening read's word on an app that is not running stays with it.
-    const snap = !result.isError && run.snap && s && s.agent === exec.agent ? s.teach?.snap : undefined
+    const snap = !result.isError && run.snap && s && s.agent === exec.agent ? s.guide?.snap : undefined
     if (snap) {
       const absent = content.map(c => c.type === 'text' ? c.text.match(new RegExp('「[^」\\n]{1,60}' + absentTail))?.[0] : undefined).find(Boolean)
       content.splice(0, content.length, ...content.filter(c => c.type === 'image'), { type: 'text' as const, text: snap.digest + (absent ? '\n' + absent : '') })
     }
-    const table = !result.isError && s && s.agent === exec.agent && s.view.phase === 'active' && !s.failure && !s.teach
+    const table = !result.isError && s && s.agent === exec.agent && s.view.phase === 'active' && !s.failure && !s.teach && !run.snap
       ? await scan(content, exec.signal) : undefined
     // Reuse the existing read. No extra screenshots or tool calls, and no
     // screen text retained. Compare the visible labels without pixel jitter.
@@ -1243,7 +1297,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       if (exec.name === program || exec.name === 'cua') return '另一边正在用电脑，等它做完。'
       return
     }
-    const teaching = s.teach && teachGate(program, exec.name, !!exec.parent, exec.arguments, s.teach.pids)
+    const teaching = s.teach && teachGate(program, exec.name, !!exec.parent, exec.arguments, s.teach.pids, s.teach.apps)
     if (teaching) return teaching
     const step = s.step
     if (s.view.phase !== 'active' || !step || step.tools !== exec.toolStep ||
@@ -1251,6 +1305,10 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       return '任务已经停了或换了，旧的这步不要再试。'
     }
     if (s.failure) return s.failure
+    // The overlay tool is available in every session, both directly and through the helper alias inside
+    // cua_run_code (the model sometimes writes guide_screen({...}) there instead of making a top-level call).
+    // It is read-only with respect to the desktop; its own handler sends the overlay to the panel.
+    if (exec.name === GUIDE_TOOL && (!exec.parent || step.parents.has(exec.parent.token))) return
     if (exec.name === program && !exec.parent && step.parents.has(exec.token)) return
     if (!exec.parent && open.has(exec.name)) {
       const args = exec.arguments as Record<string, unknown> | undefined
@@ -1335,6 +1393,12 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       if (result.isError && exec.name === program && tally.unread) tally.unconfirmed = true
       if (exec.name !== program) expLog('round', { tool: exec.name, error: !!result.isError })
     }
+    {
+      const op = exec.arguments as { method?: unknown } | undefined
+      const label = exec.name === 'cua' && op?.method ? `cua.${String(op.method)}` : exec.name
+      debugLog(`工具结果 · ${label}${exec.parent ? '（程序内）' : ''}`,
+        `参数：\n${debugJson(exec.arguments)}\n\n结果：\n${debugResultText(result)}`)
+    }
     if (exec.name === program) {
       s.step.parents.delete(exec.token)
       // The opening read found the named app not running: that is the answer, with no model request.
@@ -1373,14 +1437,51 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     const gone = s.target?.toLowerCase()
     if (gone && op.method === 'listApps' && Array.isArray(value) && !(value as { isRunning?: boolean, id?: string, bundleId?: string, name?: string, pid?: number }[])
       .some(a => a?.isRunning && [a.id, a.bundleId, a.name, a.pid === undefined ? undefined : String(a.pid)].some(v => v?.toLowerCase() === gone))) delete s.target
-    // Teaching: the pids just listed running are the only ones getApp takes; each read replaces the last snapshot.
+    // Teaching: only the apps/pids just listed running pass getApp; each read replaces the last snapshot.
     const t = s.teach
-    if (t && op.method === 'listApps' && Array.isArray(value)) t.pids = new Set((value as { isRunning?: boolean, pid?: number }[]).flatMap(a => a?.isRunning && typeof a.pid === 'number' ? [a.pid] : []))
-    if (t && op.method === 'getState') {
-      const st = value as { tree?: string, windowId?: string | null, windows?: { windowId: string, appName: string }[] }
-      t.snap = st?.tree && st.windowId ? snapshot(st.tree, { gen: ++t.gen, pid: Number(s.selectors.get(op.params.appHandle)), windowId: Number(st.windowId) },
-        t, st.windows?.find(w => w.windowId === st.windowId)?.appName) : undefined
-      if (run && t.snap) run.snap = true
+    if (t && op.method === 'listApps' && Array.isArray(value)) {
+      const running = (value as { isRunning?: boolean, pid?: number, id?: string, identity?: string, displayName?: string, name?: string }[]).filter(a => a?.isRunning)
+      t.pids = new Set(running.flatMap(a => typeof a.pid === 'number' ? [a.pid] : []))
+      // Windows can list apps without pids; an exact id/identity from this same running list is just as safe for getApp.
+      t.apps = new Set(running.flatMap(a => [a.id, a.identity, a.displayName, a.name]).filter((v): v is string => typeof v === 'string' && !!v).map(v => v.toLowerCase()))
+    }
+    if (op.method === 'getState') {
+      const st = value as { tree?: string, windowId?: string | null, windows?: { windowId: string, appName: string, bounds?: { x: number, y: number, width: number, height: number } }[] }
+      const g = s.guide ??= { n: 0, gen: 0 }
+      const pid = Number(s.selectors.get(op.params.appHandle))
+      const win = st.windows?.find(w => w.windowId === st.windowId)
+      const fallback = win?.bounds ? { x: win.bounds.x, y: win.bounds.y, w: win.bounds.width, h: win.bounds.height } : undefined
+      g.snap = st?.tree && st.windowId ? snapshot(st.tree, { gen: ++g.gen, pid: Number.isFinite(pid) ? pid : 0, windowId: Number(st.windowId) },
+        g, win?.appName, fallback) : undefined
+      // A fresh read can change the layout, so an earlier overlay plan, screenshot coordinate mapping and this
+      // snapshot's deferred fallback no longer describe the newest window state.
+      delete g.plan
+      delete g.mark
+      delete g.delivered
+      // Keep g.shot: the model may screenshot first and then getState for control ids; both describe the
+      // same unchanged window. A later screenshot of another window replaces it and the windowId guard rejects mixing.
+      // Teaching always shows the numbered digest. In an ordinary session, an explicit details:true read does too,
+      // so the model gets the same [numbers] it can pass to guide_screen. Routine brief reads keep their usual output.
+      const detailed = (op.params as { details?: unknown }).details === true
+      debugLog('窗口快照解析', [
+        `窗口 ID：${st.windowId ?? 'null'}`,
+        `读树字符数：${st.tree?.length ?? 0}`,
+        `读取参数 details=${detailed} teaching=${!!t}`,
+        `解析成功：${!!g.snap}`,
+        `可编号控件数：${g.snap?.items.size ?? 0}`,
+        `世代：${g.gen}`,
+        `树首行：${st.tree?.split('\n')[0]?.slice(0, 240) ?? ''}`,
+      ].join('\n'))
+      if (run && g.snap && (t || detailed)) run.snap = true
+    }
+    if (op.method === 'screenshot' && value && typeof value === 'object') {
+      const im = value as { pixelWidth?: unknown, pixelHeight?: unknown, windowId?: unknown, bounds?: { x?: unknown, y?: unknown, width?: unknown, height?: unknown } }
+      const width = Number(im.pixelWidth), height = Number(im.pixelHeight), windowId = Number(im.windowId)
+      const bx = Number(im.bounds?.x), by = Number(im.bounds?.y), bw = Number(im.bounds?.width), bh = Number(im.bounds?.height)
+      if ([width, height, windowId, bx, by, bw, bh].every(Number.isFinite) && width > 0 && height > 0 && bw > 0 && bh > 0) {
+        const g = s.guide ??= { n: 0, gen: 0 }
+        g.shot = { windowId, width, height, bounds: { x: bx, y: by, w: bw, h: bh } }
+      }
     }
     if (run) {
       run.n++
@@ -1494,10 +1595,25 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     const s = current
     if (!s || session !== s.agent.session) return
     if (event.type === 'assistant/message' && s.step) {
-      if (!event.data.message.content.some(block => block.type === 'tool-call')) {
-        const text = event.data.message.content.flatMap(b => b.type === 'text' ? [b.text] : []).join('').trim()
-        const got = s.teach && text ? pick(text, s.teach.snap, s.teach.gen) : undefined
-        if (got) { s.reply = got.text; s.teach!.mark = got.mark }
+      const content = event.data.message.content
+      const said = content.flatMap(b => b.type === 'text' ? [b.text] : []).join('').trim()
+      const calls = content.filter(b => b.type === 'tool-call')
+      if (said) debugLog('助手回复', said)
+      for (const call of calls) {
+        let args = String((call as { arguments?: unknown }).arguments ?? '')
+        try { args = debugJson(JSON.parse(args)) } catch { /* keep raw arguments */ }
+        debugLog(`助手工具调用 · ${String((call as { name?: unknown }).name ?? '?')}`, args)
+      }
+      if (!calls.length) {
+        const text = said
+        // A guide_screen plan is already complete: attach it to this final reply. The old single-[n] fallback stays
+        // for teaching sessions only; ordinary sessions use guide_screen explicitly.
+        const g = s.guide ??= { n: 0, gen: 0 }
+        const got = s.teach && text && !g.plan ? pick(text, g.snap, g.gen) : undefined
+        // guide_screen normally sends immediately through its delivery callback. Only a caller without that
+        // callback keeps the old attach-at-final-reply fallback.
+        if (g.plan) { s.reply = unmark(text) || tr('照屏幕上的提示做这一步。'); if (!g.delivered) g.mark = g.plan }
+        else if (got) { s.reply = got.text; g.mark = got.mark }
         else if (text) s.reply = text
       }
     }
@@ -1559,5 +1675,35 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
   function refuse(agent: Agent, text: string) {
     if (current?.agent === agent) current.failure ??= text
   }
-  return { status, command, settled, refuse, yieldInput, idle, preview: () => !!current?.step?.preview }
+  // guide_screen: resolve current-snapshot ids or screenshot rectangles into a complete overlay plan and hand it
+  // to the panel immediately. Waiting for a later final reply loses the guide whenever the model continues
+  // reading/acting or the user presses Stop. A deferral fallback remains for callers that pass no deliver callback.
+  function guide(agent: Agent, raw: unknown, deliver?: (plan: Mark) => void) {
+    const s = current
+    debugLog('引导工具调用', [
+      `当前会话存在：${!!s}`,
+      `助手匹配：${!!s && s.agent === agent}`,
+      `阶段：${s?.view.phase ?? 'none'}`,
+      `已有快照：${!!s?.guide?.snap}`,
+      `快照世代：${s?.guide?.gen ?? -1}，控件数：${s?.guide?.snap?.items.size ?? 0}`,
+      `最新截图：${s?.guide?.shot ? `${s.guide.shot.width}×${s.guide.shot.height}，窗口 ${s.guide.shot.windowId}` : '无'}`,
+      `参数：\n${debugJson(raw)}`,
+    ].join('\n'))
+    try {
+      if (!s || s.agent !== agent) throw Error('当前没有正在进行的 Deepfall 会话。')
+      if (s.view.phase !== 'active' || !s.step || s.failure) throw Error('当前这步已经停了或换了，请按现在的窗口重新看一遍。')
+      const g = s.guide ??= { n: 0, gen: 0 }
+      const plan = guidePlan(raw, g.snap, g.gen, g.shot)
+      g.plan = plan
+      g.delivered = !!deliver
+      const count = plan.marks.map(m => m.type).join('、')
+      debugLog('引导计划已生成', `窗口=${plan.windowId} 世代=${plan.gen} 标记=${count}\n${debugJson({ window: plan.window, marks: plan.marks })}`)
+      deliver?.(plan)
+      return `屏幕引导已立即显示（${count}）。目标窗口截图不会拍到 Deepfall 的叠加层，不要因为返回的截图或 cua.screenshot 里没看到标注，就说不显示、失败或没加载，也不要为此反复调用本工具。后续需要换标注时再调用一次即可，新的一套会替换旧的一套。最后用简洁自然的话告诉用户照屏幕上的标注操作；不要再输出方括号编号或标注参数。气泡和便签默认逐字显示，长内容可设 typing:false 一次显示完整。`
+    } catch (error) {
+      debugLog('引导失败', error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error))
+      throw error
+    }
+  }
+  return { status, command, settled, refuse, yieldInput, idle, preview: () => !!current?.step?.preview, guide }
 }

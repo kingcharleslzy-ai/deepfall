@@ -15,6 +15,7 @@ export const guidance = (office: boolean, noPython = false) => [
   'Deepfall 电脑操作规则（本会话以此为准）：',
   '一、用户发出任务就是一次总授权：不逐项问，不请求接管，只有本人能做的事才停下说明。第一轮就直接动手；用界面时沿用开头读好的窗口，不另开窗口；点名的应用没运行就先打开，没点名又没读好就用最前窗口。不碰无关的应用、旧文稿、宿主终端和 Deepfall 自身。用户说了用什么办法就照做，指定界面操作就全程用界面。先把要的内容做齐，不加没要求的美化。',
   '二、没指定做法时先选路：不用进应用就能做的文件活，整理、改名、压缩和成批改字用命令，改个别文字用 edit；正在编辑的文件和应用设置用界面，办公文档按第三条。用界面时把已经确定的动作放进一次 cua_run_code 顺序做完；报错或效果不明就停下这一串，看清现状再接着做，不重放。动作后会自动补读变化，不另开一轮去看。每步的 description 显示给用户，一律用中文写，如“查看资料目录”。',
+  '主动引导：用户说“教我”“指导我”“圈出来给我看”“告诉我点哪里/怎么操作”，或问屏幕上某样东西是什么、要你指出/圈出/标注位置时，不替他点；先看目标窗口最新 screenshot，要按编号标控件时再用 details:true 的 getState，然后直接调用顶层工具 guide_screen（也可在 cua_run_code 里调用 guide_screen）。ref 只填最新编号摘要里真实存在的控件；如果树里只有标题栏、最小化、还原、关闭等窗口按钮而内容是游戏、画布、图片或自绘界面，不要拿这些编号当内容，改用最新截图像素坐标 rect:[x,y,宽,高]，rect 可用于所有形状、箭头、气泡和便签，x/y 可给气泡便签指向目标点。按实际底色选高对比颜色、合适形状、箭头、气泡或便利贴；气泡只写一两行短句，便签可一项一张并加同 rect 的箭头，一次最多 64 个、整套一次传完，立即显示并替换上一套；长内容/密集标签可设 typing:false。工具会立即显示并回传包含叠加层的屏幕预览，可据预览检查位置和遮挡后再调一次；气泡/便签默认逐字显示，duration 自己选，默认 30，0 不限时。普通代为操作的任务不要调用 guide_screen。',
   '内置助手直接用，不查定义，都要 await。' + (win
     ? '打开应用：var [dfApp,dfWin]=await dfOpen("应用名")。打开本地文件在应用里按 Ctrl+O，输入完整路径回车。找控件：dfFind(dfWin,["关键词"])。'
     : '打开应用或本地文件：var [dfApp,dfWin]=await dfOpen("应用名","/绝对路径")，只开应用省路径。点菜单：dfMenu(dfApp,"文件>另存为")。系统存储或打开面板：dfDialog(dfApp,"/绝对路径")，面板没开就把菜单路径作第三个参数，插入图片也这样。工作目录里的文件：点好位置再 dfPasteFile(dfApp,"/绝对路径")。找控件：dfFind(dfWin,["关键词"])。读长网页：dfReadPage(dfWin)。'),
@@ -415,7 +416,7 @@ var dfOpen = async (query, path) => {
   return [app, w]
 }
 // Top-level names are not on globalThis by themselves; a program looking there took the helpers for missing.
-Object.assign(globalThis, { dfFind, dfReadPage, dfMenu, dfDialog, dfPasteFile, dfOpen })
+Object.assign(globalThis, { dfFind, dfReadPage, dfMenu, dfDialog, dfPasteFile, dfOpen, guide_screen: (args) => tools.guide_screen(args) })
 `
 
 // Resolve one localized name against the current panel catalog. Ambiguous names do not select an app.

@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -66,6 +67,13 @@ namespace Deepfall
         IntPtr previous;
         int previousPid;
         readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly GuideOverlay guide = new GuideOverlay();
+        // Guide mode (只教我): inputs carry mode=teach; n invalidates a late overlay from an earlier line.
+        bool teach;
+        double teachAt;
+        int asks;
+        public bool Teaching => teach;
+        public bool GuideShown => guide.Shown;
         public JObject State = new JObject();
         // The model as the host's state has it: the maker in use and the one that recognises speech (null for none). A host from
         // before the choice names neither and runs on DeepSeek only; "" is one that could not read which was picked.
@@ -235,6 +243,7 @@ namespace Deepfall
         public void Toggle(bool show)
         {
             if (IsVisible && !show) { Collapse(); return; }
+            if (teach && clock.Elapsed.TotalSeconds - teachAt > 600) teach = false;
             var front = Native.GetForegroundWindow();
             if (!IsVisible) { Show(); if (pet == null) PlaceTop(); }
             pet?.Poke(true);
@@ -242,7 +251,15 @@ namespace Deepfall
             Activate();
             if (front != new WindowInteropHelper(this).Handle) Remember(front);
             input.Focus();
-            if (hostUp) host.Send(new { action = "shown" });
+            if (hostUp) host.Send(teach ? new { action = "shown", mode = "teach" } : (object)new { action = "shown" });
+        }
+        // The tray's one-way lesson switch: while on, every line until switched off or ten idle minutes is read-only.
+        public void ToggleTeach()
+        {
+            teach = !teach;
+            teachAt = clock.Elapsed.TotalSeconds;
+            if (!teach) guide.Clear();
+            Say(teach ? (FormattableString)$"只教我：我只圈出来不动手，你自己点" : (FormattableString)$"回到替你操作");
         }
         // Top centre of the screen under the pointer, in that monitor's own pixels.
         void PlaceTop()
@@ -252,7 +269,7 @@ namespace Deepfall
             Native.GetWindowRect(hwnd, out var r);
             Native.SetWindowPos(hwnd, IntPtr.Zero, area.Left + (area.Right - area.Left - (r.Right - r.Left)) / 2, area.Top + (area.Bottom - area.Top) / 12, 0, 0, 0x0001 | 0x0004 | 0x0010);
         }
-        void Collapse() { CancelVoice(); Hide(); }
+        void Collapse() { guide.Clear(); CancelVoice(); Hide(); }
         void OnHotkey()
         {
             if (IsVisible && IsActive && voice != null) { Collapse(); return; }
@@ -293,13 +310,26 @@ namespace Deepfall
             var names = FrontNames(front, out var pid);
             var frontmost = (!IsActive || pid == previousPid) && !Native.ToolWindow(front) && names.Length > 2 && names[2] is string id
                 ? new { id, name = names[0], pid, windowId = front.ToString() } : null;
-            host.Send(new { action = "submit", text, frontmost });
+            asks++;
+            GuideDiagnostics.Log($"Submit n={asks}");
+            guide.Clear("new submit");
+            var message = new JObject {
+                ["action"] = "submit", ["text"] = text, ["n"] = asks,
+                ["frontmost"] = frontmost == null ? JValue.CreateNull() : JToken.FromObject(frontmost),
+            };
+            if (teach)
+            {
+                if (clock.Elapsed.TotalSeconds - teachAt > 600) teach = false;
+                else { message["mode"] = "teach"; teachAt = clock.Elapsed.TotalSeconds; }
+            }
+            host.Send(message);
             // Hand the foreground back: DSH's helper may need it, and the user's window is the default target.
             Native.AllowSetForegroundWindow(Native.AsfwAny);
             if (IsActive && previous != IntPtr.Zero && pid == previousPid && voice == null) Native.SetForegroundWindow(previous);
         }
-        public void StopTask() { CancelVoice(); host.Send(new { action = "stop" }); }
+        public void StopTask() { guide.Clear(); asks++; CancelVoice(); host.Send(new { action = "stop" }); }
         public void Continue() { if (yieldId != null) host.Send(new { action = "idle", id = yieldId }); }
+        public void ClearGuide() => guide.Clear();
 
         // ---- voice: tap once, speak, pauses send ----
         void ToggleVoice() { if (voice != null) { CancelVoice(); Render(); } else StartVoice(); }
@@ -376,7 +406,9 @@ namespace Deepfall
                     waiting = false;
                     var id = (string?)m["yieldId"];
                     if (id != yieldId) { yieldId = id; lastActivity = clock.Elapsed.TotalSeconds; }
+                    var oldPhase = phase;
                     phase = (string?)m["phase"] ?? phase; detail = (string?)m["detail"] ?? detail; target = (string?)m["target"] ?? target; yields = (int?)m["yields"] ?? 0;
+                    if (phase != oldPhase) GuideDiagnostics.Log($"status {oldPhase} -> {phase}");
                     if (!Working) target = null;
                     if (phase != "active") { ClearBorrowHint(); Borrow(false); }
                     if (phase == "ready" || phase == "off") globalPause = false;
@@ -420,6 +452,20 @@ namespace Deepfall
                 case "found": settings?.Found(m["items"] as JArray ?? new JArray()); break;
                 case "animations": Animations = m["on"]?.Value<bool>() ?? true; settings?.Refresh(); break;
                 case "speech": speech = m["on"]?.Value<bool>() == true; hostUp = true; Render(); break;
+                // Live on the submit that produced it: accept while the model is still working (active) as well
+                // as at its final reply (ready). The submit counter still rejects a late overlay from an earlier line.
+                case "mark":
+                    var markN = (int?)m["n"] ?? -1;
+                    var markCount = m["marks"] is JArray markList ? markList.Count : 0;
+                    GuideDiagnostics.Log($"mark recv n={markN} asks={asks} phase={phase} marks={markCount}");
+                    if (markN == asks && (phase == "active" || phase == "ready"))
+                    {
+                        guide.Show(m, reply.Text);
+                        GuideDiagnostics.Log($"mark handled shown={guide.Shown}");
+                    }
+                    else GuideDiagnostics.Log("mark ignored");
+                    break;
+                case "guideShot": _ = CaptureGuidePreview((string?)m["id"]); return;
                 case "trace":
                     var beat = (string?)m["beat"];
                     var was = spot;
@@ -434,6 +480,17 @@ namespace Deepfall
                     break;
                 case "restart": RestartHost(null); break;
             }
+        }
+
+        // The screenshot request follows the mark in pipe order. Give WPF one render pass to paint the
+        // transparent overlay, then copy the real screen rectangle so the model verifies what the user sees.
+        async Task CaptureGuidePreview(string? id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            await Task.Delay(320);
+            var png = guide.CapturePng();
+            GuideDiagnostics.Log("guideShot " + (png == null ? "failed shown=" + guide.Shown : "ok chars=" + png.Length));
+            host.Send(new { action = png == null ? "guideShotError" : "guideShotResult", id, text = png ?? (guide.Shown ? "截图失败" : "叠加层未显示") });
         }
 
         void Say(FormattableString text, bool warn = false) { notice = text; warned = warn; receipt = false; Render(); }

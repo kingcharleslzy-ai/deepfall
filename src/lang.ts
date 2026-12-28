@@ -80,6 +80,7 @@ const english: Record<string, string> = {
   '连不上 {公司}，再试一下…': "Can't reach {公司}. Trying again…",
   '{模型} 嫌请求太密，等 {秒} 秒接着做。': '{模型} is getting too many requests. Going on in {秒}s.',
   '做完了，你看一眼窗口对不对。': 'Done. Take a look at the window to make sure.',
+  '照屏幕上的提示做这一步。': 'Follow the highlighted step on screen.',
   // Stopped, paused, or not started.
   '已暂停，你先忙，我歇会儿。': "Paused. Go ahead, I'll wait.",
   '正在停止，等待任务退出并松开键鼠…': 'Stopping, and letting go of the mouse and keyboard…',

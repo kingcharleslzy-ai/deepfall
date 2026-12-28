@@ -4,6 +4,10 @@
 ; ---- the tray and the pet's menu ----
 继续任务=Continue
 停止当前任务=Stop this task
+这次只教我：圈出来，你自己点=Guide mode, just this once: I point, you click
+只教我：我只圈出来不动手，你自己点=Guide mode: I'll point, you click
+回到替你操作=Back to doing it for you
+收起标注=Clear
 显示或收起小窗=Show or hide the panel
 看看我在忙啥=What am I up to?
 看看我最前面的窗口在忙什么，给我一两句实用建议，或者问我要不要顺手帮忙。=Take a look at my front window, see what I'm working on, and give me a quick tip or two, or ask if I'd like a hand.

@@ -57,10 +57,143 @@ test('Windows read-back reuses the selected app object; the Mac keeps its pid se
 
 test('Windows rules are smaller than the Mac fixed input of 8,020 bytes', async () => {
   const { winHelpers } = await load('win', 'win32')
-  const winGuidance = (await load('desktop', 'win32')).guidance(false)
+  const { guidance, helpers } = await load('desktop', 'win32')
+  const winGuidance = guidance(false)
+  assert.match(helpers, /guide_screen:\s*\(args\)\s*=>\s*tools\.guide_screen\(args\)/)
   assert.ok(Buffer.byteLength(winGuidance) < 8020, String(Buffer.byteLength(winGuidance)))
   assert.doesNotMatch(winGuidance, /apple_|⌘|osascript|mdfind|DSH_OFFICE|document_render/)
+  assert.match(winGuidance, /主动引导/)
+  assert.match(winGuidance, /details:true/)
+  assert.match(winGuidance, /guide_screen/)
   assert.match(winHelpers, /cua\.getApp = async/)
+  Object.defineProperty(process, 'platform', { value: real })
+})
+
+test('Guide plans resolve only real snapshot ids and allow the one read-only overlay tool', async () => {
+  for (const platform of ['darwin', 'win32']) {
+    const t = await load('teach', platform)
+    const tree = 'AX scope=window offsets=UTF-16 bounds=global-points\n- [1] AXWindow "Photos" bounds=[100,80,800,600]\n  - [2] AXButton "Quick Selection" bounds=[310,200,52,42]\n  - [3] AXTextField "Name" bounds=[220,300,300,36]'
+    const snap = t.snapshot(tree, { gen: 4, pid: 42, windowId: 9001 }, { n: 0 }, '照片')
+    assert.ok(snap && snap.items.size === 2)
+    const plan = t.guidePlan({ marks: [
+      { type: 'box', ref: 1, color: '#00e5ff' },
+      { type: 'arrow', ref: 1, color: '#00e5ff', side: 'bottom' },
+      { type: 'bubble', ref: 1, text: '  1. Select the quick tool  ', color: '#ffd60a', tone: 'dark', fontSize: 18, typing: false },
+      { type: 'note', text: 'Tip: press W for the quick tool', color: '#ffe66d', fontSize: 24 },
+      { type: 'ellipse', ref: 1, color: '#ff453a' },
+      { type: 'underline', ref: 2, color: '#32d74b' },
+      { type: 'highlight', ref: 2, color: '#ffe66d' },
+      { type: 'spot', ref: 1, color: '#bf5af2' },
+    ] }, snap, 4)
+    assert.deepEqual(plan.window, [100, 80, 800, 600])
+    assert.equal(plan.windowId, 9001)
+    assert.equal(plan.duration, 30)
+    assert.deepEqual(plan.marks.map(m => m.type), ['box', 'arrow', 'bubble', 'note', 'ellipse', 'underline', 'highlight', 'spot'])
+    assert.equal(plan.marks[0].color, '#00E5FF')
+    assert.equal(plan.marks[1].side, 'bottom')
+    assert.equal(plan.marks[2].text, '1. Select the quick tool')
+    assert.equal(plan.marks[2].tone, 'dark')
+    assert.equal(plan.marks[2].fontSize, 18)
+    assert.equal(plan.marks[2].typing, false)
+    assert.equal(plan.marks[3].color, '#FFE66D')
+    assert.equal(plan.marks[3].fontSize, 24)
+    assert.equal(plan.marks[3].typing, true)
+    assert.equal(plan.marks[3].rect, undefined)
+    assert.deepEqual(plan.marks[4].rect, [310, 200, 52, 42])
+    assert.equal(plan.marks[7].type, 'spot')
+    const lasting = t.guidePlan({ duration: 0, marks: [{ type: 'note', text: '一直显示到用户操作' }] }, snap, 4)
+    assert.equal(lasting.duration, 0)
+    const long = t.guidePlan({ duration: 600, marks: [{ type: 'note', text: '十分钟' }] }, snap, 4)
+    assert.equal(long.duration, 600)
+    assert.throws(() => t.guidePlan({ duration: -1, marks: [{ type: 'note', text: 'x' }] }, snap, 4), /duration/)
+    assert.throws(() => t.guidePlan({ duration: 1.5, marks: [{ type: 'note', text: 'x' }] }, snap, 4), /duration/)
+    const defaults = t.guidePlan({ marks: [{ type: 'note', text: '默认字号' }, { type: 'bubble', text: '默认字号' }] }, snap, 4)
+    assert.equal(defaults.marks[0].fontSize, 18)
+    assert.equal(defaults.marks[1].fontSize, 16)
+    assert.equal(defaults.marks[0].color, '#FFE66D')
+    assert.equal(defaults.marks[0].typing, true)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'note', text: 'ok', typing: 'yes' }] }, snap, 4), /typing/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', ref: 99 }] }, snap, 4), /不在最近一次读取/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', ref: 1, color: 'red' }] }, snap, 4), /#RRGGBB|十六进制/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'bubble', text: '   ' }] }, snap, 4), /text/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'note', text: 'ok', fontSize: 40 }] }, snap, 4), /fontSize/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'bubble', text: 'ok', fontSize: 21 }] }, snap, 4), /气泡是 12 到 20/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'bubble', text: '字'.repeat(121) }] }, snap, 4), /气泡最多 120/)
+    assert.throws(() => t.guidePlan({ marks: Array.from({ length: 65 }, () => ({ type: 'note', text: 'x' })) }, snap, 4), /最多 64/)
+    const dense = t.guidePlan({ marks: Array.from({ length: 64 }, (_, i) => ({ type: i % 2 ? 'arrow' : 'note', rect: [10 + i, 20, 14, 14], text: i % 2 ? undefined : `项目${i / 2}` })) }, snap, 4,
+      { windowId: 9001, width: 800, height: 600, bounds: { x: 100, y: 80, w: 800, h: 600 } })
+    assert.equal(dense.marks.length, 64)
+    assert.deepEqual(dense.marks[0].rect, [110, 100, 14, 14])
+    assert.deepEqual(dense.marks[1].rect, [111, 100, 14, 14])
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'ellipse' }] }, snap, 4), /ellipse.*ref|ref 编号/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'star', ref: 1 }] }, snap, 4), /\.type/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', ref: 1 }] }, snap, 3), /最新窗口读取/)
+    // Canvas/game labels use screenshot pixels; the host maps them to the native window exactly like CUA mouse input.
+    const shot = { windowId: 9001, width: 400, height: 300, bounds: { x: 100, y: 80, w: 800, h: 600 } }
+    const pixels = t.guidePlan({ marks: [
+      { type: 'box', rect: [50, 30, 20, 10], color: '#00E5FF' },
+      { type: 'arrow', rect: [50, 30, 20, 10], color: '#00E5FF' },
+      { type: 'note', rect: [50, 30, 20, 10], text: '白色羊毛' },
+      { type: 'note', x: 100, y: 80, text: '目标点' },
+    ] }, snap, 4, shot)
+    assert.deepEqual(pixels.marks[0].rect, [200, 140, 40, 20])
+    assert.deepEqual(pixels.marks[1].rect, [200, 140, 40, 20])
+    assert.deepEqual(pixels.marks[2].rect, [200, 140, 40, 20])
+    assert.deepEqual(pixels.marks[3].rect, [300, 240, 2, 2])
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', rect: [1, 2, 3, 4] }] }, snap, 4), /同一窗口的最新截图/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', rect: [1, 2, 3, 4] }] }, snap, 4, { ...shot, windowId: 2 }), /同一窗口的最新截图/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', rect: [500, 2, 3, 4] }] }, snap, 4, shot), /不在最新截图范围/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', ref: 1, rect: [1, 2, 3, 4] }] }, snap, 4, shot), /只能选一种/)
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', rect: [1, 2, 0, 4] }] }, snap, 4, shot), /宽和高必须大于 0/)
+    // A screenshot alone is enough for custom-drawn/canvas content; no getState tree is required for rect labels.
+    const shotOnly = t.guidePlan({ marks: [{ type: 'note', rect: [10, 20, 30, 40], text: '快捷栏', typing: false }] }, undefined, undefined, shot)
+    assert.equal(shotOnly.windowId, 9001)
+    assert.equal(shotOnly.pid, 0)
+    assert.deepEqual(shotOnly.window, [100, 80, 800, 600])
+    assert.deepEqual(shotOnly.marks[0].rect, [120, 120, 60, 80])
+    assert.throws(() => t.guidePlan({ marks: [{ type: 'box', ref: 1 }] }, undefined, undefined, shot), /details:true/)
+    const old = t.pick('[1] Click the tool', snap, 4)
+    assert.equal(old.text, 'Click the tool')
+    assert.deepEqual(old.mark.marks.map(m => m.type), ['box', 'bubble'])
+    assert.equal(old.mark.marks[1].text, 'Click the tool')
+    assert.equal(old.mark.marks[1].typing, true)
+    assert.equal(old.mark.duration, 30)
+    // A late answer from an older read never marks the current window, and a read-only guide can still be called.
+    assert.equal(t.pick('[1] Click', snap, 3).mark, undefined)
+    assert.equal(t.teachGate('cua_run_code', 'guide_screen', false, {}, new Set(), new Set()), undefined)
+    assert.equal(t.teachGate('cua_run_code', 'guide_screen', true, {}, new Set(), new Set()), undefined)
+    assert.ok(t.teachGate('cua_run_code', 'bash', false, {}, new Set(), new Set()))
+    assert.equal(t.teachGate('cua_run_code', 'cua', true, { method: 'getApp', params: { selector: 'calc.exe' } }, new Set(), new Set(['calc.exe'])), undefined)
+    assert.ok(t.teachGate('cua_run_code', 'cua', true, { method: 'getApp', params: { selector: 'notepad.exe' } }, new Set(), new Set(['calc.exe'])))
+    assert.ok(t.teachGate('cua_run_code', 'cua', true, { method: 'click', params: {} }, new Set(), new Set()))
+    assert.match(t.teachRules, /guide_screen/)
+    assert.match(t.teachRules, /底色/)
+    // Native Windows detailed tree (pid/hwnd ids, no header, Window root, flags before the quoted label).
+    const winTree = '- [42/100] Window "无标题 - 画图" patterns=["Transform", "Window"] bounds=[-9,-9,1938,1038]\n  - [42/100/4/3] MenuItem expanded=false "文件" patterns=["Invoke"] bounds=[5,34,60,40]\n  - [42/100/4/47] Button "橡皮擦" = "false" automationId="EraserTool" patterns=["Toggle"] bounds=[294,141,40,40]\n  - [42/100/4/160] Button expanded=false "Copilot" automationId="CopilotDropDownButton" patterns=["Invoke"] bounds=[1353,107,42,57]\n  - [42/100/4/190] Edit valueWritable=true "缩放" = "100%" automationId="EditableText" patterns=["Value"]'
+    const ws = t.snapshot(winTree, { gen: 1, pid: 42, windowId: 100 }, { n: 0 }, '画图')
+    assert.ok(ws, 'Windows detailed tree should produce a snapshot')
+    assert.deepEqual(ws.window, { x: -9, y: -9, w: 1938, h: 1038 })
+    assert.equal(ws.items.size, 3)
+    assert.equal(ws.items.get(1).label, '文件')
+    assert.equal(ws.items.get(2).label, '橡皮擦')
+    assert.deepEqual(ws.items.get(2).rect, { x: 294, y: 141, w: 40, h: 40 })
+    assert.equal(ws.items.get(3).label, 'Copilot')
+    assert.match(ws.digest, /Button "Copilot"/)
+    const wp = t.guidePlan({ marks: [{ type: 'ellipse', ref: 2, color: '#00E5FF' }] }, ws, 1)
+    assert.deepEqual(wp.marks[0].rect, [294, 141, 40, 40])
+    assert.equal(wp.pid, 42)
+    // A shallow Windows read (no details) can omit every bounds field. The getState windows[] entry still
+    // gives the real window frame, so screenshot-coordinate labels remain possible with zero UIA items.
+    const shallow = '- [42/100] Window focused "Minecraft" patterns=["Transform", "Window"]\n  - [4/100/0] Other "Minecraft" automationId="TitleBar"'
+    const fb = { x: 0, y: 0, w: 1920, h: 1020 }
+    const noBounds = t.snapshot(shallow, { gen: 5, pid: 42, windowId: 100 }, { n: 0 }, 'Minecraft', fb)
+    assert.ok(noBounds)
+    assert.deepEqual(noBounds.window, fb)
+    assert.equal(noBounds.items.size, 0)
+    const noBoundsPlan = t.guidePlan({ marks: [{ type: 'note', rect: [10, 20, 30, 40], text: '快捷栏', typing: false }] }, noBounds, 5,
+      { windowId: 100, width: 960, height: 510, bounds: fb })
+    assert.deepEqual(noBoundsPlan.marks[0].rect, [20, 40, 60, 80])
+  }
   Object.defineProperty(process, 'platform', { value: real })
 })
 
@@ -291,13 +424,15 @@ async function session(platform, { blocked = () => undefined, effort = 'off', te
     async execute({ calls }) { code = JSON.parse(calls[0].arguments).code; return { results: [] } } },
     effect() {}, emit() {}, logger: { warn() {}, info() {} } }
   const sel = { provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: effort }
-  const agent = { status: 'idle', inbox: { nextTurn: [], nextStep: [] }, model: { current: () => sel }, session: { id: 's1', readEvents: async () => [], surface: { nodes: [] } }, followup() {}, cancel() {} }
+  const followed = []
+  const inbox = { nextTurn: [], nextStep: [], clear() { this.nextTurn.length = 0; this.nextStep.length = 0 } }
+  const agent = { status: 'idle', inbox, model: { current: () => sel }, session: { id: 's1', readEvents: async () => [], surface: { nodes: [] } }, followed, followup(message) { followed.push(message) }, cancel() {} }
   const names = new Map([['照片', 'com.apple.Photos'], ['备忘录', 'com.apple.Notes']])
   const known = [{ id: 'com.apple.Photos', name: '照片', aliases: [] }, { id: 'com.apple.Notes', name: '备忘录', aliases: [] }]
   const bl = { blocked, record() {}, check: () => undefined, selector: () => undefined }
   const sent = [], traces = []
   const ctl = installControl(fctx, () => names, () => known, () => ({ frontmost: { name: '照片', id: 'com.apple.Photos', pid: 77 }, order: [] }),
-    async () => undefined, bl, (_, view, reply, kind) => sent.push({ phase: view.phase, reply, kind }), { write: async () => '', restore() {} }, (_, t) => traces.push(t))
+    async () => undefined, bl, (_, view, reply, kind, mark) => sent.push({ phase: view.phase, reply, kind, mark }), { write: async () => '', restore() {} }, (_, t) => traces.push(t))
   await ctl.command(agent, 'start', teach ? 'teach' : undefined)
   const messages = []
   let n = 0, step
@@ -355,6 +490,91 @@ test('#574 later lines: the open shortcut and the warm read of the last app, Mac
   assert.equal((await win.line('打开照片')).detail, '正在读取目标窗口。')
   win.ops(...opened); win.end()
   assert.equal(win.ctl.status(win.agent).target, 'com.apple.Photos')
+  Object.defineProperty(process, 'platform', { value: real })
+})
+
+test('Guide tool plan shows immediately on its own call and never waits for the final reply', async () => {
+  const c = await session('darwin', { teach: true })
+  await c.line('告诉我先点哪里')
+  const tree = 'AX scope=window offsets=UTF-16 bounds=global-points\n- [1] AXWindow "照片" bounds=[100,80,800,600]\n  - [2] AXButton "Quick Selection" bounds=[310,200,52,42]'
+  c.ops(['getApp', { selector: '42' }, { appHandle: 'h1', bundleId: 'com.apple.Photos', name: '照片', running: true }])
+  c.ops(['getState', { appHandle: 'h1', windowId: '9001' }, { tree, windowId: '9001', windows: [{ windowId: '9001', appName: '照片' }] }])
+  const delivered = []
+  assert.match(c.ctl.guide(c.agent, { marks: [
+    { type: 'box', ref: 1, color: '#00E5FF' },
+    { type: 'arrow', ref: 1, color: '#00E5FF' },
+    { type: 'bubble', ref: 1, text: '1. 选择快速选择工具（W）', color: '#FFD60A', tone: 'dark' },
+  ] }, plan => delivered.push(plan)), /立即显示/)
+  // Already on screen before any final text or turn end, so a later tool call or user Stop cannot lose it.
+  assert.equal(delivered.length, 1)
+  assert.deepEqual(delivered[0].marks.map(m => m.type), ['box', 'arrow', 'bubble'])
+  assert.equal(delivered[0].pid, 42)
+  assert.equal(delivered[0].windowId, 9001)
+  c.end('按屏幕上的提示做这一步。')
+  const shown = c.sent.at(-1)
+  assert.equal(shown.reply, '按屏幕上的提示做这一步。')
+  assert.equal(shown.mark, undefined) // no duplicate replay at the final reply
+  // The next line starts with no plan: a plain sentence must not bring the previous overlay back.
+  await c.line('然后呢')
+  c.end('完成后再告诉我。')
+  assert.equal(c.sent.at(-1).mark, undefined)
+  Object.defineProperty(process, 'platform', { value: real })
+})
+
+test('Ordinary Windows sessions guide on canvas pixels immediately with sticky notes and typing', async () => {
+  const c = await session('win32')
+  await c.line('教我怎么选这个工具，先别帮我点')
+  const tree = 'AX scope=window offsets=UTF-16 bounds=global-points\n- [1] AXWindow "照片" bounds=[100,80,800,600]\n  - [2] AXButton "Quick Selection" bounds=[310,200,52,42]'
+  c.ops(['getApp', { selector: '42' }, { appHandle: 'h1', bundleId: 'com.apple.Photos', name: '照片', running: true }])
+  c.ops(['getState', { appHandle: 'h1', windowId: '9001', details: true, showDiff: false }, { tree, windowId: '9001', windows: [{ windowId: '9001', appName: '照片' }] }])
+  // The model sees a 400x300 image for an 800x600 native window; [30,20,26,21] maps to [60,40,52,42].
+  c.ops(['screenshot', { appHandle: 'h1', windowId: '9001' }, { pixelWidth: 400, pixelHeight: 300, windowId: '9001', bounds: { x: 100, y: 80, width: 800, height: 600 } }])
+  const delivered = []
+  const reply = c.ctl.guide(c.agent, { marks: [
+    { type: 'box', rect: [30, 20, 26, 21], color: '#00E5FF' },
+    { type: 'note', rect: [30, 20, 26, 21], text: '1. 点这里选快速选择工具', color: '#FFE66D', fontSize: 20 },
+  ] }, plan => delivered.push(plan))
+  assert.match(reply, /立即显示/)
+  assert.equal(delivered.length, 1)
+  assert.deepEqual(delivered[0].marks.map(m => m.type), ['box', 'note'])
+  assert.deepEqual(delivered[0].marks[0].rect, [160, 120, 52, 42])
+  assert.deepEqual(delivered[0].marks[1].rect, [160, 120, 52, 42])
+  assert.equal(delivered[0].marks[1].typing, true)
+  assert.equal(delivered[0].marks[1].fontSize, 20)
+  c.end('看屏幕上的黄色便签，照它做这一步。')
+  const shown = c.sent.at(-1)
+  assert.equal(shown.reply, '看屏幕上的黄色便签，照它做这一步。')
+  assert.equal(shown.mark, undefined)
+  // A getState on the same window does not invalidate a usable screenshot mapping (screenshot first is fine).
+  await c.line('重新标注一下')
+  c.ops(['getState', { appHandle: 'h1', windowId: '9001', details: true }, { tree, windowId: '9001', windows: [{ windowId: '9001', appName: '照片' }] }])
+  const still = []
+  c.ctl.guide(c.agent, { marks: [{ type: 'box', rect: [30, 20, 26, 21] }] }, plan => still.push(plan))
+  assert.equal(still.length, 1)
+  assert.deepEqual(still[0].marks[0].rect, [160, 120, 52, 42])
+  // A screenshot from a different window replaces the mapping and cannot be mixed with this window.
+  c.ops(['screenshot', { appHandle: 'h1', windowId: '9001' }, { pixelWidth: 400, pixelHeight: 300, windowId: '2', bounds: { x: 100, y: 80, width: 800, height: 600 } }])
+  assert.throws(() => c.ctl.guide(c.agent, { marks: [{ type: 'box', rect: [30, 20, 26, 21] }] }, () => {}), /同一窗口的最新截图/)
+  Object.defineProperty(process, 'platform', { value: real })
+})
+
+test('A fresh instruction clears stale queued voice fragments instead of sticking on the pending warning', async () => {
+  const { clearQueuedInput } = await load('control', 'win32')
+  const c = await session('win32')
+  const old = id => ({ id, source: { kind: 'user' }, content: [{ type: 'text', text: id }] })
+  c.agent.inbox.nextTurn.push(old('voice-1'), old('voice-2'))
+  c.agent.inbox.nextStep.push(old('voice-steer'))
+  assert.equal(c.agent.inbox.nextTurn.length + c.agent.inbox.nextStep.length, 3)
+  await c.ctl.command(c.agent, 'submit', '最后这句完整的话')
+  assert.equal(c.agent.inbox.nextTurn.length, 0)
+  assert.equal(c.agent.inbox.nextStep.length, 0)
+  assert.equal(c.agent.followed.length, 1)
+  assert.equal(c.agent.followed[0].content[0].text, '最后这句完整的话')
+  // Direct helper handles both DSH's Inbox.clear and a remove-only inbox.
+  const removed = []
+  const fake = { inbox: { nextTurn: [{ id: 'a' }], nextStep: [{ id: 'b' }], remove: id => { removed.push(id); return true } } }
+  assert.equal(clearQueuedInput(fake), 2)
+  assert.deepEqual(removed, ['a', 'b'])
   Object.defineProperty(process, 'platform', { value: real })
 })
 

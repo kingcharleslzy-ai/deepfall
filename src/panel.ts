@@ -110,8 +110,8 @@ export function installPanel(ctx: Context, receive: (message: Message) => Promis
       let msg: Message
       try { msg = JSON.parse(line) } catch { return }
       if (typeof msg?.action !== 'string') return
-      if (/^(?:scan|clip|schedule|wallpaper)(?:Result|Error)$/.test(msg.action)) {
-        if (msg.id) scans.get(msg.id)?.(msg.action === 'scanError' ? undefined : msg.text ?? '')
+      if (/^(?:scan|clip|schedule|wallpaper|guideShot)(?:Result|Error)$/.test(msg.action)) {
+        if (msg.id) scans.get(msg.id)?.(/^(?:scan|guideShot)Error$/.test(msg.action) ? undefined : msg.text ?? '')
         return
       }
       if (msg.action === 'names' && msg.text) {
@@ -196,6 +196,8 @@ export function installPanel(ctx: Context, receive: (message: Message) => Promis
       send({ ...message, id })
     })
   }
+  // Composite screenshot of the target window plus the visible overlay (Windows panel), for self-checking.
+  const guideShot = (signal?: AbortSignal) => child?.stdin.writable ? ask({ type: 'guideShot' }, 5000, signal) : Promise.resolve(undefined)
   // Clipboard delivery: '' once written, the helper's reason, or undefined when it never answered.
   const clip = (as: string, path: string) => child?.stdin.writable ? ask({ type: 'clip', as, path }, 4000) : Promise.resolve('悬浮窗未运行，无法使用剪贴板。')
   const clipRestore = () => send({ type: 'clipRestore' })
@@ -211,5 +213,5 @@ export function installPanel(ctx: Context, receive: (message: Message) => Promis
     app?.stdin.end()
     release?.()
   }, 'deepfall: stop floating panel')
-  return { send, names: (): ReadonlyMap<string, string> => names, apps: (): readonly Known[] => apps, context: (): Desk => desk, scan, clip, clipRestore, schedule, wallpaper }
+  return { send, names: (): ReadonlyMap<string, string> => names, apps: (): readonly Known[] => apps, context: (): Desk => desk, scan, guideShot, clip, clipRestore, schedule, wallpaper }
 }
