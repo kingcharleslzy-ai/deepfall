@@ -39,6 +39,21 @@ namespace Deepfall
         [StructLayout(LayoutKind.Sequential)] struct LastInput { public int Size; public uint Time; }
         [DllImport("user32")] static extern bool GetLastInputInfo(ref LastInput info);
         public static uint LastInputTick() { var i = new LastInput { Size = 8 }; return GetLastInputInfo(ref i) ? i.Time : 0; }
+        [DllImport("user32")] static extern short GetAsyncKeyState(int key);
+        // Physical mouse buttons only (left/right/middle/X1/X2); keyboard, pointer motion and wheel traffic are
+        // deliberately ignored so guides stay up for reading or screenshots. Bit 1 = currently down, bit 2 = a
+        // press happened since the previous call. Polling consumes the low bit, catching clicks shorter than a tick.
+        public static int MouseButtonsState()
+        {
+            var state = 0;
+            for (var button = 1; button <= 6; button++)
+            {
+                var s = GetAsyncKeyState(button);
+                if ((s & 0x8000) != 0) state |= 1;
+                if ((s & 1) != 0) state |= 2;
+            }
+            return state;
+        }
         [StructLayout(LayoutKind.Sequential)]
         struct Device { public ushort Page, Usage; public uint Flags; public IntPtr Target; }
         [StructLayout(LayoutKind.Sequential)]

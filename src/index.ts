@@ -27,10 +27,11 @@ import { nativeControl, probeFrame } from './frame.ts'
 import { expLog, installExpLog } from './exp-log.ts'
 import { hear, installVoices } from './voice.ts'
 import { tryCustom } from './custom.ts'
-import { teachRules } from './teach.ts'
+import { GUIDE_KINDS, GUIDE_LIMIT, GUIDE_TOOL, teachRules, type Mark } from './teach.ts'
 import { lang, setLang, settle, tongue, tr } from './lang.ts'
 import { appId, dropHelpers, guidance, helpers } from './desktop.ts'
 import { win, winHelpers } from './win.ts'
+import { debugLog, debugJson } from './debug-log.ts'
 
 export { followLanguage } from './lang.ts'
 export const name = 'flash-control'
@@ -102,6 +103,50 @@ const wallpaperTool = (set: (path: string, signal: AbortSignal) => Promise<strin
   },
 })
 
+// The only extra tool a teaching session gets. The model picks a small set of screen marks from the newest real
+// control numbers and a high-contrast colour it saw in the screenshot; the host resolves ids and native layers draw.
+type GuideDraw = { text: string, preview?: Record<string, unknown> }
+const guideTool = (draw: (agent: Agent, args: unknown, signal: AbortSignal) => Promise<GuideDraw> | GuideDraw): ToolDefinition => ({
+  name: GUIDE_TOOL,
+  description: '独立的顶层工具，与 cua_run_code 并列；直接调用，绝不要写进 cua_run_code 代码，也不要查找 globalThis.guide_screen 或 typeof。在用户屏幕上画出醒目、可跟做的引导层。用户要求“教我、指导我、圈出来给我看、告诉我点哪里/怎么操作”，或问屏幕上某物是什么、要你指出/圈出/标注时主动使用；普通替用户做任务的操作步骤不要用。先看目标窗口最新 screenshot；要按编号标控件时再用 details:true 的 getState 读取窗口。ref 只能填该次编号摘要里真实存在的控件。若编号只有标题栏、最小化、还原、关闭等窗口按钮，而内容是游戏、画布、图片或自绘界面，不要拿这些编号当内容目标；改用 rect: [x, y, 宽, 高]，坐标取最新 screenshot 的像素位置，系统自动换算。rect 可用于所有标记；气泡/便签也可用 x、y 指向某个目标点，再由系统把卡片摆到旁边空位。按实际底色选高对比颜色（深底亮黄/青/白/橙，浅底蓝/紫/青蓝/橙，红色只作强提醒）。形状：box 框、ellipse 圈、underline 下划线、highlight 半透明高亮、spot 焦点圆环、arrow 指向目标；bubble 写一两行短指示（≤120 字，最好 30 字内），note 是彩色便利贴（≤260 字，可带目标让卡片自动避开它）；气泡/便签默认逐字显示，长内容可设 typing:false。fontSize：气泡 12–20 默认 16，便签 12–28 默认 18。密集标注可一项一张短 note 加一支 arrow，两者用同一个 rect；一次调用传完整套，最多 64 个，立即显示并替换上一套，别分几批互相覆盖。duration 秒数默认 30，无上限；0 表示不限时。工具会立即显示并回传包含叠加层的屏幕预览；看清便签是否贴对、是否遮住目标，偏了就再调一次替换。最后用简洁自然的话告诉用户照屏幕提示操作，不再写[编号]。',
+  parameters: {
+    type: 'object', additionalProperties: false, required: ['marks'], properties: {
+      duration: { type: 'integer', minimum: 0, description: '引导显示多少秒；默认 30。按内容量自己选，没有上限；0 表示不限时，一直留到切换其他应用、目标窗口缩放/关闭或手动收起（点击和按键不会让它消失）。' },
+      marks: {
+        type: 'array', minItems: 1, maxItems: GUIDE_LIMIT, description: '这一屏完整的引导标记；可用多种形状、箭头、气泡和多张便利贴。',
+        items: {
+          type: 'object', additionalProperties: false, required: ['type'], properties: {
+            type: { type: 'string', enum: GUIDE_KINDS, description: 'box 圆角框；ellipse 椭圆圈；underline 下划线；highlight 半透明高亮；spot 焦点圆环；arrow 方向箭头；bubble 对话气泡；note 彩色便利贴。' },
+            ref: { type: 'integer', minimum: 1, description: '最近一次 getState 编号摘要里的真实控件编号；与 rect/x/y 选一种。树里只有标题栏/窗口按钮而内容是画布、游戏或图片时，不要用这些编号，改用 rect。' },
+            rect: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4, description: '最新 screenshot 像素坐标里的目标框 [x, y, 宽, 高]。所有标记可用；无 UIA 控件的游戏、画布、图片用这种方式。气泡/便签填目标框后会自动摆到它旁边，不遮住目标。' },
+            x: { type: 'number', description: '仅 bubble、note，可替代 rect 的目标点：最新 screenshot 像素坐标的 x。卡片会摆在目标点旁的空位，不会固定盖在该点。' },
+            y: { type: 'number', description: '仅 bubble、note：与 x 配套的目标点 y 坐标，取最新 screenshot 像素坐标。' },
+            text: { type: 'string', maxLength: 260, description: '仅 bubble、note：可直接照做的文字。bubble 最多两行、建议 30 字内，细节放最终回复；note 可稍长（最多 260 字）。别写密码、验证码或密钥。' },
+            color: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$', description: 'box/arrow/bubble 填高对比强调色；note 填便签底色，如浅黄 #FFE66D、粉 #FFB3D9、浅蓝 #BAE6FD，深色界面可配深色便签。' },
+            tone: { type: 'string', enum: ['light', 'dark'], description: '仅 bubble：浅色气泡或深色气泡；默认 light。' },
+            side: { type: 'string', enum: ['auto', 'top', 'right', 'bottom', 'left'], description: '气泡、便签或箭头相对目标倾向放在哪边；默认 auto，由屏幕空位自动选择。' },
+            fontSize: { type: 'integer', minimum: 12, maximum: 28, description: '仅 bubble、note：文字大小。气泡 12–20、默认 16（通常 16 就够）；便签 12–28、默认 18。以屏幕正文大小清楚易读为准，别设得过大。' },
+            typing: { type: 'boolean', description: '仅 bubble、note：默认 true，显示时模拟逐字打字；长内容或需要立刻读完时设 false。' },
+          },
+        },
+      },
+    },
+  },
+  output: {
+    schema: { type: 'object', properties: { text: { type: 'string' }, preview: { type: 'object', additionalProperties: true } }, required: ['text'], additionalProperties: false },
+    render: (_args, value) => {
+      const got = value as unknown as GuideDraw, blocks: any[] = [{ type: 'text', text: String(got.text ?? value) }]
+      if (got.preview) blocks.push({ type: 'image', attachment: got.preview })
+      return blocks
+    },
+  },
+  async execute(args, exec) {
+    exec.signal.throwIfAborted()
+    if (!exec.agent) throw Error('当前没有正在进行的只教不做会话。')
+    return draw(exec.agent, args, exec.signal)
+  },
+})
+
 export function apply(ctx: Context) {
   let session: Awaited<ReturnType<typeof openPanelSession>> | undefined
   let opening: Promise<Agent> | undefined
@@ -127,6 +172,10 @@ export function apply(ctx: Context) {
   const presses = new AsyncLocalStorage<{ button: string, submitted?: boolean }>()
   let borrowing = 0, typing = 0
   const displayBorrow = () => panel.send({ type:'borrow', on:!!(borrowing || held.size), typing:typing > 0 })
+  const sendMark = (mark: Mark) => {
+    debugLog('引导计划发送到面板', debugJson({ n: asked, windowId: mark.windowId, duration: mark.duration, marks: mark.marks.map(m => ({ type: m.type, rect: 'rect' in m ? m.rect : undefined, fontSize: 'fontSize' in m ? m.fontSize : undefined, typing: 'typing' in m ? m.typing : undefined, text: 'text' in m ? m.text : undefined })) }))
+    panel.send({ type:'mark', ...mark, n:asked })
+  }
   const controller = installControl(ctx, () => panel.names(), () => panel.apps(), () => panel.context(), (path, signal, ms) => panel.scan(path, signal, ms), blocklist, (agent, view, reply, kind, mark) => {
     if (session?.agent !== agent) return
     if (view.phase !== 'active' && held.size) { held.clear(); displayBorrow() }
@@ -139,9 +188,22 @@ export function apply(ctx: Context) {
     // The model's bare receipt for a plain operation: the bar says so, no bubble.
     if (kind === 'done') panel.send({ type:'done' })
     else if (reply) panel.send({ type:kind === 'cheer' ? 'reply' : kind ?? 'reply', text:reply, ...kind === 'cheer' && { cheer:true } })
-    if (mark) panel.send({ type:'mark', ...mark, n:asked })
+    if (mark) sendMark(mark)
   }, { write: (as, path) => panel.clip(as, path), restore: () => panel.clipRestore() },
   (agent, trace) => { if (session?.agent === agent) panel.send({ type:'trace', ...trace }) }, () => memo.text())
+  const overlayTool = guideTool(async (agent, args, signal) => {
+    const text = controller.guide(agent, args, sendMark)
+    let preview: Record<string, unknown> | undefined
+    try {
+      // The panel paints the new plan first, then copies the actual composite screen (target + overlay).
+      // Store that picture as a normal DSH attachment so it rides the tool result back to the model.
+      const png = await panel.guideShot(signal)
+      const store = ctx.get('attachments') as { saveImage?: (image: { data: Buffer, mediaType: string }) => Promise<Record<string, unknown>> } | undefined
+      if (png && store?.saveImage) preview = await store.saveImage({ data: Buffer.from(png, 'base64'), mediaType: 'image/png' })
+    } catch (error) { debugLog('引导预览失败', error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error)) }
+    if (!preview) return { text }
+    return { text: `${text} 已附上包含叠加层的真实屏幕预览，可直接检查便签位置、遮挡和文字是否清楚；如有偏差，重新调用 guide_screen 会立即替换上一套。`, preview }
+  })
   const notices = new WeakMap<Agent, string>()
   const missing = new WeakMap<Agent, 'accessibility' | 'screenRecording'>()
   const starting = new WeakSet<Agent>()
@@ -375,7 +437,11 @@ export function apply(ctx: Context) {
     teach = mode
     settle()
     vendor = await inUse()
-    const handle = await openPanelSession(ctx, win ? [] : [scheduleTool(panel.schedule), wallpaperTool(panel.wallpaper)], mode, vendor?.search)
+    // guide_screen is available in every session so an ordinary request such as “教我点哪里” can be answered
+    // proactively; a teaching session's setup registers only this read-only overlay tool.
+    const own = win ? [overlayTool] : [scheduleTool(panel.schedule), wallpaperTool(panel.wallpaper), overlayTool]
+    debugLog('会话创建', `模式：${mode ? '只教不做' : '普通'}；提供给新会话的 Deepfall 工具：${own.map(t => t.name).join('、') || '无'}`)
+    const handle = await openPanelSession(ctx, own, mode, vendor?.search)
     session = handle
     try {
       await call(handle.agent, 'start', mode ? 'teach' : undefined)
@@ -436,6 +502,8 @@ export function apply(ctx: Context) {
   const onPanel = async ({ action, text, id, only, mode, n }: { action: string, text?: string, id?: string, only?: boolean, mode?: string, n?: number }) => {
     let changed = true
     while (changing) changed = await changing
+    // Full opt-in Markdown trace: user inputs (never raw audio paths) and control actions.
+    if (['submit', 'redirect', 'stop', 'pause', 'disable', 'idle'].includes(action)) debugLog(`用户操作 · ${action}`, text ?? '')
     // The input box opened: open and warm the private session while the user
     // types, with no model request; a submit then awaits the same opening.
     if (action === 'shown') {
@@ -485,6 +553,7 @@ export function apply(ctx: Context) {
       if (run.signal.aborted) return
       listening = undefined
       // Only the still-listening panel can accept and submit a final result.
+      debugLog('语音转写结果', 'error' in heard ? `失败：${heard.error}` : heard.text)
       panel.send('error' in heard ? { type:'voice', id, error:true, text:heard.error } : { type:'voice', id, text:heard.text })
       return
     }
@@ -731,6 +800,11 @@ export function apply(ctx: Context) {
         async execute(args) { return appId(panel.apps(), (args as { name: string }).name) },
       },
     }))
+    // Bind the same overlay tool inside cua_run_code too. Models occasionally write guide_screen({...})
+    // in the program (bare or as tools.guide_screen) instead of making the preferred top-level call.
+    // Registering it here makes that compatible path real rather than a ReferenceError; the helper
+    // alias above exposes it as the bare global name the model naturally writes.
+    scope.effect(() => scope.cuaPrograms.registerExtension({ initializer: '', tool: overlayTool }))
   })
   const animations = () => {
     const mouse = ctx.get('cuaInputPreference')

@@ -13,7 +13,7 @@ import { buildSessionHeader, checkSessionLog, type SessionId } from '@deepseek-a
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { cwd, open } from './control.ts'
 import { program } from './desktop.ts'
-import { teachIdentity } from './teach.ts'
+import { GUIDE_TOOL, teachIdentity } from './teach.ts'
 import { tr } from './lang.ts'
 import { win } from './win.ts'
 
@@ -81,7 +81,8 @@ export async function openPanelSession(ctx: Context, own: ToolDefinition[] = [],
     // The existing start command pins Flash before the first turn. No model-switch notices.
     agentOptions: defaults.currentSelection(),
     async setup(agentCtx) {
-      // A teaching session mounts no shell, file, web, skill or document tool and none of its own: the program only.
+      // A teaching session mounts no shell, file, web, skill or document tool: only the read-only program and
+      // its own overlay tool. Normal sessions get their usual own tools.
       await load(agentCtx, teach ? [] : parts.map(([name, config]) => name === 'tool-web' ? [name, { ...config, search }] : [name, config]))
       await load(agentCtx.isolate('compaction').isolate('toolResultPruner'), compaction)
       // Inside the watched edit, after approval, on the exact target DSH resolved.
@@ -101,11 +102,14 @@ export async function openPanelSession(ctx: Context, own: ToolDefinition[] = [],
       // Host-level tools (MCP servers, other plugins), also ones that connect
       // later, stay out; this session's own tools and cua_run_code remain.
       agentCtx.tools.restrict({ allow: [] })
-      for (const tool of teach ? [] : own) agentCtx.tools.register(tool)
+      const registered = teach ? own.filter(tool => tool.name === GUIDE_TOOL) : own
+      for (const tool of registered) agentCtx.tools.register(tool)
+      const keep = new Set([...kept, ...registered.map(tool => `tool:${tool.name}`), ...(teach ? [`tool:${GUIDE_TOOL}`] : [])])
+      const sectionKept = (name: string) => keep.has(name) && (!teach || !name.startsWith('tool:') || name === `tool:${program}` || name === `tool:${GUIDE_TOOL}`)
       agentCtx.systemPrompt.section({ name: persona, order: agentCtx.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), text: teach ? teachIdentity : identity })
       agentCtx.on('system-prompt/assemble', async (_assembly, _context, next) => {
         const assembly = await next()
-        return { ...assembly, sections: assembly.sections.map(s => kept.has(s.name) && !(teach && /^tool:(?!cua_run_code$)/.test(s.name)) && (search || s.name !== 'tool:web_search') || s.retire ? s.name === 'computer-use:dsh-cua' ? { ...s, text: cuaText(s.text) } : s : { ...s, text: '' }),
+        return { ...assembly, sections: assembly.sections.map(s => sectionKept(s.name) && (search || s.name !== 'tool:web_search') || s.retire ? s.name === 'computer-use:dsh-cua' ? { ...s, text: cuaText(s.text) } : s : { ...s, text: '' }),
           contexts: assembly.contexts.filter(c => contexts.has(c.name)) }
       })
     },
