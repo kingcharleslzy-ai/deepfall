@@ -1,0 +1,45 @@
+name: macos-build
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - name: Build the disk image with ad hoc app signatures, without notarization
+        run: |
+          sh -n bin/deepfall
+          sh -n packaging/install.sh
+          sh packaging/build-dmg.sh
+          panel=lib/panel-bundle/Contents/MacOS/Deepfall
+          lipo -info "$panel"
+          for arch in arm64 x86_64; do lipo "$panel" -verify_arch "$arch"; done
+      - name: Load the bundled plugin and check the merged macOS configuration
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/deepfall"
+          mount="$HOME/dmg"
+          mkdir -p "$mount"
+          hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" dist/Deepfall-*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          res="$mount/Deepfall.app/Contents/Resources"
+          # The onboarding path stops before account setup, login registration and launch.
+          sh "$res/install.sh" --from-app --tgz "$res"/dsh-flash-control-*.tgz
+          root="$HOME/Library/Application Support/Deepfall"
+          export DSH_HOME="$root/home" PATH="$root/host/node_modules/.bin:$PATH"
+          dsh --profile deepfall --dump-config >/dev/null 2>"$HOME/config.err"
+          if grep -qi warn "$HOME/config.err"; then
+            echo "The merged configuration produced warnings." >&2
+            exit 1
+          fi
