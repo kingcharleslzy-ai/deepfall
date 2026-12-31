@@ -4,6 +4,17 @@
 
 What changed for people using Deepfall, newest first. The date under each heading is the release date (UTC), and the link next to it is that release's page with its installers. Versions before 0.14.0 are on the [releases page](https://github.com/kingcharleslzy-ai/deepfall/releases).
 
+## What's new in 0.30.0
+
+<sub>2026-12-31 · [v0.30.0](https://github.com/kingcharleslzy-ai/deepfall/releases/tag/v0.30.0)</sub>
+
+- **No more false “app quit” notices for unlisted Mac apps.** After acting on a menu-bar app or other app absent from the regular running list, Deepfall now checks the existing handle directly and only reports an exit when macOS confirms the app is gone.
+- **Failed or timed-out shell commands no longer show as done.** When a foreground command on Mac or PowerShell on Windows exits non-zero, times out, aborts or hits a sandbox block, the step trace marks it unfinished instead of showing a checkmark.
+- **Long window summaries keep more helpful text.** When space allows, Deepfall retains sidebar and list-cell text along with nearby labels for pop-up controls (prioritizing repeated values while skipping sensitive fields).
+- **Mac post-action read-back keeps focus current.** When the control tree has not changed or falls back from an empty window, Deepfall reports the current focus position without leaking sensitive fields or selected text instead of leaving a stale focus line behind.
+- **No duplicate request when a retry waits past the first-token deadline.** If a busy model retries after backoff, Deepfall reuses that retry instead of discarding it and sending another request.
+- **Selecting an already-running app skips an extra listing check** so another app launching at the same time does not accidentally pull the target window forward.
+
 ## What's new in 0.29.0
 
 <sub>2026-12-29 · [v0.29.0](https://github.com/kingcharleslzy-ai/deepfall/releases/tag/v0.29.0)</sub>
