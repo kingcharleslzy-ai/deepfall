@@ -42,7 +42,7 @@ test('Windows tools: no Apple tools, no office engine, PowerShell in the foregro
   Object.defineProperty(process, 'platform', { value: real })
 })
 
-test('Windows read-back reuses the selected app object; the Mac keeps its pid selection', async () => {
+test('Read-back reuses the selected app object on both platforms; Mac checks native exit only', async () => {
   const win = await load('control', 'win32')
   const w = win.refresh('Notepad', 'h1', 'w1', false, 0)
   assert.match(w, /globalThis\.dfApps\?\.\[appHandle\]/)
@@ -50,8 +50,9 @@ test('Windows read-back reuses the selected app object; the Mac keeps its pid se
   assert.doesNotMatch(w, /目标应用已退出运行/)
   const mac = await load('control', 'darwin')
   const m = mac.refresh('Notepad', 'h1', 'w1', false, 0)
-  assert.match(m, /cua\.getApp\(String\(alive\[0\]\.pid\)\)/)
-  assert.doesNotMatch(m, /dfApps/)
+  assert.match(m, /globalThis\.dfApps\?\.\[appHandle\]/)
+  assert.match(m, /APP_UNAVAILABLE/)
+  assert.doesNotMatch(m, /cua\.getApp\(/)
   Object.defineProperty(process, 'platform', { value: real })
 })
 

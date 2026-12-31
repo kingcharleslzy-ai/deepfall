@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import type {} from '@deepseek-ai/dsh-tool-skill'
 import type {} from '@deepseek-ai/dsh-agent-instructions'
 import type { SessionSeq } from '@deepseek-ai/dsh-session'
+import type { ShellRunResult } from '@deepseek-ai/dsh-shell'
 import type { CuaOperation } from '@deepseek-ai/dsh-cua/api'
 import { createUserMessage } from '@deepseek-ai/dsh-llm/message'
 import type { ToolExecutionToken, ToolRunContext, ToolStep } from '@deepseek-ai/dsh-tools'
@@ -60,7 +61,7 @@ type Target = { appHandle: string, windowId?: string }
 // click: this program's last input when it was a pixel click; shotOf: the window of its last screenshot.
 type Click = { win: string, x: number, y: number }
 type Run = { last?: Target, seen?: Target, extra?: string, n: number, input: number, shot: number, sent: number, tree?: string, read?: Target,
-  click?: Click, shotOf?: string, snap?: boolean, unpasted?: boolean,
+  observed?: string, click?: Click, shotOf?: string, snap?: boolean, unpasted?: boolean,
   scrolls?: { target: string, count: number }, pixel?: boolean, shown?: ContentBlock[],
   shots?: (Required<Target> & { id: string, n: number })[], trees?: Required<Target>[],
   refresh?: (content: readonly ContentBlock[]) => Promise<void> }
@@ -292,29 +293,49 @@ const pet = (s: Control, actionKind?: ActionKind): Pick<Trace, 'actionKind' | 't
   const targetBounds = s.aim ? s.bounds?.get(s.aim) : undefined
   return { ...actionKind && { actionKind }, ...targetBounds && { targetBounds } }
 }
+// PTC exposes native failures as "CODE: message", the host also has the bare code.
+const invalidApp = /^(?:APP_UNAVAILABLE|STALE_APP|APP_ACCESS_DENIED|APP_ACCESS_REVOKED|APP_ACCESS_REQUIRED)(?::|$)/
 const macRefresh = String.raw`
-  // getApp starts an app that is not running, so an app the program just quit
-  // would come straight back. Select only a running process, by its pid.
+  // Mac listApps only lists regular applications. Keep its warm-target cleanup,
+  // but only the native process check on the original handle can confirm exit.
   const key = selector.toLowerCase()
   const alive = (await cua.listApps()).filter(a => a.isRunning && a.pid &&
     [a.id, a.identity, String(a.pid), a.displayName].some(v => v && v.toLowerCase() === key))
-  const exited = () => !only && inspect("目标应用已退出运行，不再读取它的窗口。")
-  if (!alive.length) return exited()
-  if (alive.length !== 1) return
-  // Closing the last window may end the process between listApps and any later read.
-  return observe().catch(async error => {
-    if ((await cua.listApps()).some(a => a.isRunning && a.pid === alive[0].pid)) throw error
-    return exited()
+  if (alive.length > 1) return
+  // An unlisted app with a successful post-input read (or the window
+  // check above in only mode) needs no second probe or replacement snapshot.
+  if (!alive.length && (only || observed)) return
+  const app = globalThis.dfApps?.[appHandle]
+  if (app?.appHandle !== appHandle) return
+  const unavailable = e => ${invalidApp}.test(e?.message)
+  return observe().catch(error => {
+    if (!unavailable(error)) throw error
+    delete globalThis.dfApps[appHandle]
+    if (!/^APP_UNAVAILABLE:/.test(error.message)) throw error
+    if (!only) inspect("目标应用已退出运行，不再读取它的窗口。")
   })
   async function observe() {
-  const app = await cua.getApp(String(alive[0].pid))
-  if (app.appHandle !== appHandle) return
   if (only) return report(app, pending)
+  if (!alive.length) {
+    // Check the original handle once for a new window, without polling.
+    const all = await app.getWindows()
+    return report(app, arrivals(all.filter(w => w.isOnScreen && w.onCurrentSpace !== false)))
+  }
   const whole = true, rest = () => app // Read once a window is gone or empty: the app itself, which is its focused window.
   let target = windowId ? await app.getWindow(windowId) : app
   // Read until two diffs in a row agree, at most cap ms. A window of the same app that appears
   // meanwhile (a form, a panel) is read instead. One changed diff is the whole change since the action.
-  let reported, diff, bare, closed, moves = 0
+  let reported, diff, bare, closed, moves = 0, focus = ""
+  // DSH reports focus separately even on a quiet tree. Don't add field contents or selected text.
+  const tail = /\n(?:The focused UI element is |Selected text: ).*$/
+  const latest = text => {
+    if (focus === (text.match(tail)?.[0] ?? "")) return text
+    const body = text.replace(tail, "")
+    if (bare) return body // Drop stale focus, but don't attach an app id after switching back to its window.
+    const id = !dfSecret.test(focus) && focus.match(/^\nThe focused UI element is (\d+) /)?.[1]
+    const note = id ? "\n当前焦点在控件 [" + id + "]。" : focus.startsWith("\nSelected text: ") ? "\n当前有文字被选中。" : ""
+    return body.length + note.length <= limit ? body + note : body
+  }
   const look = () => target.getAccessibilityTree({ showDiff: true, maxElements: 400 }), say = v => { if (closed) inspect(closed); return inspect(v) }
   // The window just used, a menu or a dialog, is gone once the whole list, hidden windows and other Spaces included, lacks it.
   const swap = async all => {
@@ -331,28 +352,29 @@ const macRefresh = String.raw`
     await swap(all)
     if (added.length) reported = await report(app, added)
     if (reported || failed) return true
-    let d = await look().catch(async e => { if (await swap(await app.getWindows())) return look(); throw e })
+    let d = await look().catch(async e => { if (!unavailable(e) && await swap(await app.getWindows())) return look(); throw e })
     if (whole && windowId && !bare && !d.trim()) { bare = true; target = app; d = await look() }
     const quiet = /^There has been no change/.test(d)
     if (!quiet) { moves++; diff = d }
+    else focus = d.match(tail)?.[0] ?? ""
     return i > 0 && quiet && !(bare && !moves && !closed)
   }, cap).finally(() => !reported && back())
   if (reported) return
   if (!failed) {
     if (pixel && windowId && (pixel > 1 || !moves)) try { const shot = await (bare && !closed ? await app.getWindow(windowId) : target).getScreenshot(); inspect(note); return say(shot) } catch {}
-    if (!moves && !closed) return inspect(read ? "程序读取之后画面没有再变化。" : "画面未变化：动作后控件树与动作前相同。")
-    if (moves === 1 && settled && diff.length <= limit && !/^Accessibility tree truncated/m.test(diff)) return say(diff)
+    if (!moves && !closed) return inspect(latest(read ? "程序读取后控件树未再变化。" : "动作前后控件树相同。"))
+    if (moves === 1 && settled && diff.length <= limit && !/^Accessibility tree truncated/m.test(diff)) return say(latest(diff))
     // No baseline to compare (first read, new frame, cut or unreadable): the host sent the whole current tree; summarize it, no second read.
-    if (moves === 1 && settled && !/^The following is a diff/.test(diff)) return say(dfBrief(diff, [], limit))
+    if (moves === 1 && settled && !/^The following is a diff/.test(diff)) return say(dfBrief(latest(diff), [], limit))
   }
   say((settled || failed ? "" : "画面在 " + cap + " 毫秒内一直在变，以下是最新状态：\n") + await dfFind(target, [], limit).finally(back))
   }`
 // pixel 1: the last input went to a coordinate and nothing was shot since, so an
 // unchanged tree gets the window's screenshot; 2: this task already screenshot the window, so it does anyway.
 // read: the program itself read this window after its last input, the baseline an unchanged tree is against.
-export function refresh(selector: string, appHandle: string, windowId: string | undefined, failed: boolean, pixel: number, listed?: string[], read?: boolean, used?: string[], only = false, shown: string[] = []) {
+export function refresh(selector: string, appHandle: string, windowId: string | undefined, failed: boolean, pixel: number, listed?: string[], read?: boolean, used?: string[], only = false, shown: string[] = [], observed = false) {
   return String.raw`
-await (async ({ selector, appHandle, windowId, limit, failed, pixel, note, listed, read, cap, only, shown }) => {
+await (async ({ selector, appHandle, windowId, limit, failed, pixel, note, listed, read, cap, only, shown, observed }) => {
   const cache = globalThis.dfKnown ??= {}, known = cache[appHandle] ?? listed
   const arrivals = wins => {
     cache[appHandle] = wins.map(w => w.windowId)
@@ -372,10 +394,13 @@ await (async ({ selector, appHandle, windowId, limit, failed, pixel, note, liste
       const tree = await (await app.getWindow(w.windowId)).getAccessibilityTree({ maxElements: 400 })
       inspect(title(w) + "：\n" + dfBrief(${win ? 'JSON.parse(tree).tree' : 'tree'}, [], limit))
       sent = true
-    } catch { cache[appHandle] = cache[appHandle].filter(id => id !== w.windowId) }
+    } catch (e) {
+      cache[appHandle] = cache[appHandle].filter(id => id !== w.windowId)
+      ${win ? '' : 'if (unavailable(e)) throw e'}
+    }
     return sent
   }${win ? winPick(used) : macRefresh}
-})(${JSON.stringify({ selector, appHandle, windowId, limit: refreshLimit, failed, pixel, note: shotNote, listed, read, cap: settleLimit, only, shown })})
+})(${JSON.stringify({ selector, appHandle, windowId, limit: refreshLimit, failed, pixel, note: shotNote, listed, read, cap: settleLimit, only, shown, observed })})
 `
 }
 
@@ -904,7 +929,14 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       s.deadline = join(step.generating ? tr('操作指令没收全，我先停一下。') : Date.now() - heard > 30_000 ? complaint(vendorOf(options)!, { fault: 'quiet' }) : tr('下一步想太久了，我先停一下。'), tr('你看看做到哪了，再跟我说怎么接着来。'))
       void halt(s)
     }
-    const remaining = () => Math.max(1, step.started! + budget + (step.generating ? 12000 : 0) - Date.now())
+    const deadline = () => step.started! + budget + (step.generating ? 12000 : 0)
+    const remaining = () => Math.max(1, deadline() - Date.now())
+    // If DSH's backoff crossed the deadline, its pending resend is already
+    // our second attempt. Don't start a stream just to discard it 1 ms later.
+    if (!step.retried && Date.now() >= deadline()) {
+      step.retried = true
+      step.started = Date.now()
+    }
     const decisive = (c: StreamChunk) => c.type === 'tool-call-delta' || c.type === 'finish' ||
       (c.type === 'text-delta' && !!c.text.trim())
     let source = (s.auto ? ctx.llm.stream(options) : next())[Symbol.asyncIterator]()
@@ -1182,7 +1214,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       try {
         refreshing?.set(exec.token, new Set())
         const value = await exec.definition.execute({ code: refresh(selector, target.appHandle, target.windowId, failed,
-          pixel ? s.progress?.drawn?.has(digest(target.appHandle, target.windowId)) ? 2 : 1 : 0, s.windows.get(target.appHandle), read, used, only, seen),
+          pixel ? s.progress?.drawn?.has(digest(target.appHandle, target.windowId)) ? 2 : 1 : 0, s.windows.get(target.appHandle), read, used, only, seen, run.observed === target.appHandle),
           description: failed ? '读取报错后的窗口摘要' : '读取操作后的窗口变化' }, exec as ToolRunContext) as { logs?: unknown }
         if (win) s.windows.delete(target.appHandle) // The sandbox now holds the last list for the next action.
         const text = Array.isArray(value?.logs) ? value.logs.join('').trim() : ''
@@ -1388,18 +1420,24 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       if (!exec.parent) s.step.parents.delete(exec.token)
       return
     }
-    if (result.isError && !preview) {
+    // DSH delivers command exits as data, even a timeout whose TERM handler exited 0.
+    // Keep the full result for the model; only the step display and counters need this verdict.
+    const command = !exec.parent && exec.name === shell && !result.isError
+    const exit = command ? result.value as unknown as ShellRunResult & { kind: string } : undefined
+    const failed = result.isError || command && (exit?.kind !== 'foreground' || exit.exitCode !== 0 ||
+      exit.signal !== null || exit.timedOut || exit.aborted || !!exit.sandbox?.denied || !!exit.sandbox?.runnerFailed)
+    if (failed && !preview) {
       // Most of these were written here, in Chinese, for the model: another language only says that the step failed.
-      const why = result.error.message.split('\n', 1)[0].slice(0, 160)
+      const why = result.isError ? result.error.message.split('\n', 1)[0].slice(0, 160) : tr('操作未完成。')
       trace(s.agent, { kind: 'step', text: scrubHost('  ✗ ' + (lang() !== 'zh' && /\p{Script=Han}/u.test(why) ? tr('这一步没成，换个办法接着来') : why)), ...pet(s, 'error') })
     } else if (!exec.parent) trace(s.agent, { kind: 'step', text: '  ✓ ' + tr('完成') })
     const tally = preview ? { inputs: 0, errors: 0 } : s.tally ??= { inputs: 0, errors: 0 }
     if (!exec.parent) {
       if (exec.name === 'web_fetch' && s.progress) s.progress.web = result.isError ? (s.progress.web ?? 0) + 1 : 0
-      if (result.isError) tally.errors++
+      if (failed) tally.errors++
       // A failed program leaves the result unknown only if input it or an earlier program sent was not read back.
       if (result.isError && exec.name === program && tally.unread) tally.unconfirmed = true
-      if (exec.name !== program) expLog('round', { tool: exec.name, error: !!result.isError })
+      if (exec.name !== program) expLog('round', { tool: exec.name, error: failed })
     }
     if (exec.name === program) {
       s.step.parents.delete(exec.token)
@@ -1411,6 +1449,14 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
     if (exec.name !== 'cua' || !exec.parent || !s.step.parents.has(exec.parent.token)) return
     const op = exec.arguments as CuaOperation
     const code = result.isError ? result.error.info?.code : undefined
+    if (!win && typeof code === 'string' && invalidApp.test(code)) {
+      if ('appHandle' in op.params) {
+        const handle = op.params.appHandle
+        if (s.target === s.selectors.get(handle)) delete s.target
+        s.selectors.delete(handle)
+        if (s.progress?.surface?.appHandle === handle) delete s.progress.surface
+      } else if (op.method === 'getApp' && s.progress) delete s.progress.surface
+    }
     if (code === 'USER_ACTIVE') { yieldInput(s.agent); return }
     if (code === 'APP_ACCESS_TIMED_OUT') s.failure = tr('应用授权等太久没人点，我先停下了。')
     if (code === 'SYSTEM_INPUT_APPROVAL_TIMED_OUT') s.failure = tr('系统键鼠授权一直没点，我先停下了。')
@@ -1469,6 +1515,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
       if ((op.method === 'getState' || op.method === 'screenshot') &&
           run.scrolls?.target === digest(op.params.appHandle, op.params.windowId)) delete run.scrolls
     }
+    if (!win && run?.input && (op.method === 'getState' || op.method === 'listWindows')) run.observed = op.params.appHandle
     // Every window rectangle a listing or a read reports, for the pet's targetBounds (#586).
     const rows = op.method === 'listWindows' ? value : op.method === 'getState' && value && typeof value === 'object' && 'windows' in value ? value.windows : undefined
     if (Array.isArray(rows) && 'appHandle' in op.params) for (const w of rows as { windowId?: unknown, bounds?: { x: number, y: number, width: number, height: number } }[])
@@ -1550,7 +1597,7 @@ export function installControl(ctx: Context, names: () => ReadonlyMap<string, st
             digest: digest(same ? previous.digest : undefined, op.method, { ...op.params, snapshotId: undefined }),
           }
         }
-        if (run) { run.input = run.n; run.sent++; delete run.read; run.pixel = (op.method === 'click' && 'x' in op.params) || op.method === 'drag' || op.method === 'scroll' }
+        if (run) { run.input = run.n; run.sent++; delete run.read; delete run.observed; run.pixel = (op.method === 'click' && 'x' in op.params) || op.method === 'drag' || op.method === 'scroll' }
         if (run) run.click = op.method === 'click' && 'x' in op.params && 'appHandle' in op.params
           ? { win: digest(op.params.appHandle, 'windowId' in op.params ? op.params.windowId : undefined), x: Number(op.params.x), y: Number(op.params.y) } : undefined
         if (run && 'appHandle' in op.params) {

@@ -72,7 +72,9 @@ export const helpers = (process.env.DEVELOPER_DIR ? 'process.env.DEVELOPER_DIR =
     if (quiet || /^\d+$/.test(String(selector))) return select(selector)
     const up = async () => new Set((await cua.listApps()).filter(a => a.isRunning).map(a => a.id))
     const before = await up().catch(() => undefined), app = await select(selector)
-    if (before && [...await up().catch(() => before)].some(id => !before.has(id))) await app.activate().catch(() => undefined)
+    // An exact running id needs no second list: another app starting meanwhile must not bring this one forward.
+    if (!before || before.has(selector)) return app
+    if ([...await up().catch(() => before)].some(id => !before.has(id))) await app.activate().catch(() => undefined)
     return app
   }
 }
@@ -80,7 +82,9 @@ var dfSecret = /AXSecureTextField|密码|口令|验证码|密钥|password|passco
 var dfBrief = (tree, keywords, maxChars) => {
   const max = Math.max(600, Number(maxChars) || 4000)
   const words = [].concat(keywords ?? []).map(k => String(k).toLowerCase()).filter(Boolean)
-  const raw = String(tree).split("\n").filter(l => l.trim() && !dfSecret.test(l))
+  const lines = String(tree).split("\n")
+  const visible = lines.flatMap((l, i) => l.trim() && !dfSecret.test(l) ? [i] : [])
+  const raw = visible.map(i => lines[i])
   const depth = raw.map(l => l.match(/^\s*/)[0].length >> 1)
   const rows = raw.map((l, i) => " ".repeat(Math.min(depth[i], 10)) + l.trim()
     .replace(/ (?:expanded=false|selection=\[\d+,\d+\]|selectionWritable=true|subrole=AX(?:Landmark\w+|EmptyGroup)|url="[^"]*")/g, "").slice(0, 160))
@@ -107,10 +111,38 @@ var dfBrief = (tree, keywords, maxChars) => {
   const note = "（全树 " + rows.length + " 行" + (${incomplete}.test(all) ? "，读取已按节点上限截断" : "") + "）"
   const keep = new Set()
   let used = note.length + 40
-  for (const i of order) { const n = rows[i].length + 3; if (used + n <= max) { used += n; keep.add(i) } }
+  const take = (...ids) => {
+    const n = ids.reduce((sum, i) => sum + (keep.has(i) ? 0 : rows[i].length + 3), 0)
+    if (used + n <= max) { used += n; for (const i of ids) keep.add(i) }
+  }
+  for (const i of order) take(i)
+  const text = i => /^\s*- (?:\[\d+\] )?AXStaticText (?:= )?"[^"]+"/.test(rows[i])
+  const context = [], counts = new Map()
+  rows.forEach((row, i) => {
+    // A preceding sibling is context only. Never infer a label or cross a filtered row.
+    const value = keep.has(i) && row.match(/^\s*- \[\d+\] AXPopUpButton(?: focused| disabled| selected)* = ("(?:[^"\\]|\\.)+")/)?.[1]
+    if (value) {
+      counts.set(value, (counts.get(value) ?? 0) + 1)
+      if (visible[i - 1] === visible[i] - 1 && depth[i - 1] === depth[i] && text(i - 1)) context.push([i - 1, value])
+      return
+    }
+    // A numbered cell keeps its original priority with its only text and optional icon.
+    const cell = row.match(/^\s*- (\[\d+\] )?AXCell(?: focused| selected)*(?: actions=\[.*\])?$/)
+    if (!cell || (!cell[1] && !keep.has(i))) return
+    if (depth[i + 1] !== depth[i] + 1 || !text(i + 1)) return
+    const j = end(i)
+    if ((visible[j] ?? lines.length) - visible[i] !== j - i) return
+    if (j !== i + 2 && !(j === i + 3 && depth[i + 2] === depth[i + 1] && /^\s*- AXImage\b/.test(rows[i + 2]))) return
+    if (cell[1]) take(i, i + 1)
+    else context.push([i + 1])
+  })
+  // Only spare space: repeated choices and retained cells before distinct choices.
+  for (const [i, value] of context) if (!value || counts.get(value) > 1) take(i)
+  for (const [i, value] of context) if (counts.get(value) === 1) take(i)
+  const omitted = [...order].filter(i => !keep.has(i)).length
   let out = "", last = -1
   for (const i of [...keep].sort((a, b) => a - b)) { out += (rows.slice(last + 1, i).some((_, k) => texty(last + 1 + k)) ? "…\n" : "") + rows[i] + "\n"; last = i }
-  return out + note + (keep.size < order.size ? " 另有 " + (order.size - keep.size) + " 个控件未列出。" : "")
+  return out + note + (omitted ? " 另有 " + omitted + " 个控件未列出。" : "")
 }
 var dfNoWindow = e => String(e?.message ?? e).includes("${noWindow}")
 // A window that is just closing or opening has the focus nowhere for a moment: read again for at most 0.8 s.
@@ -486,6 +518,7 @@ export const dropHelpers = String.raw`
     }
     return w
   }
-  return app
+  // As on Windows, keep the selected object, never a tree or element id.
+  return (globalThis.dfApps ??= {})[app.appHandle] = app
 } }
 `
